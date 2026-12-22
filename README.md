@@ -1,6 +1,6 @@
 # EFCore.DataClassification
 
-Entity Framework Core 8 extension for SQL Server data classification (sensitivity labels) with automatic migration support.
+Entity Framework Core 10 extension for SQL Server data classification (sensitivity labels) with automatic migration support.
 
 ## Quick Start
 
@@ -23,17 +23,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 });
 ```
 
-### 3. Enable Classification Scanning
-
-```csharp
-protected override void OnModelCreating(ModelBuilder modelBuilder)
-{
-    base.OnModelCreating(modelBuilder);
-    modelBuilder.UseDataClassification();
-}
-```
-
-### 4. Add Attributes to Your Entities
+### 3. Add Attributes to Your Entities
 
 ```csharp
 using EFCore.DataClassification.Attributes;
@@ -55,13 +45,17 @@ public class Customer
 
 **Valid ranks:** `None`, `Low`, `Medium`, `High`, `Critical`
 
-### 5. Register Design-Time Services
+Attributes are picked up when the model is finalized, so `OnModelCreating` needs no extra call.
+`modelBuilder.UseDataClassification()` is only needed for a context that does not use
+`UseDataClassificationSqlServer()` (for example the InMemory provider in tests).
+
+### 4. Register Design-Time Services
 
 `dotnet ef` needs the library's design-time services to write classification operations into migrations.
 The startup project must reference the `Microsoft.EntityFrameworkCore.Design` package:
 
 ```bash
-dotnet add package Microsoft.EntityFrameworkCore.Design --version 8.0.22
+dotnet add package Microsoft.EntityFrameworkCore.Design --version 10.0.16
 ```
 
 Then add this assembly attribute to any `.cs` file of the startup project (for example at the top of `Program.cs`, after the `using` directives):
@@ -70,7 +64,7 @@ Then add this assembly attribute to any `.cs` file of the startup project (for e
 [assembly: Microsoft.EntityFrameworkCore.Design.DesignTimeServicesReference("EFCore.DataClassification.DesignTime.DataClassificationDesignTimeServices, EFCore.DataClassification")]
 ```
 
-### 6. Create and Apply Migration
+### 5. Create and Apply Migration
 
 ```bash
 dotnet ef migrations add AddDataClassification
@@ -94,18 +88,25 @@ public string Email { get; set; }
 protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);
-    modelBuilder.UseDataClassification();
-    
+
     modelBuilder.Entity<User>()
         .Property(u => u.PhoneNumber)
         .HasDataClassification("Internal", "Phone Number", SensitivityRank.High);
 }
 ```
 
+The Fluent API always wins over the attribute, whatever the order of the calls.
+
+### Default schema
+
+A table without an explicit schema is classified in the default schema of the database user who runs the
+migration, which is where EF Core creates it. If the table lives in another schema than that default,
+configure it with `ToTable("Users", "dbo")` or `HasDefaultSchema`.
+
 ## How It Works
 
 1. **Mark properties** with `[DataClassification]` attribute or Fluent API
-2. **Model building** scans and applies annotations to EF Core metadata
+2. **Model building** applies the attributes as annotations to EF Core metadata
 3. **Migrations** automatically generate classification operations when columns are added, removed, renamed, or altered
 4. **SQL generation** creates both:
    - Extended properties (works on all SQL Server versions)
@@ -118,11 +119,14 @@ The library automatically handles:
 
 ## Requirements
 
-- **.NET 8.0**
+- **.NET 10.0**
 - **SQL Server 2017+**
   - SQL Server 2019 & Azure SQL: Full support (Native Classification + Extended Properties)
   - SQL Server 2017: Extended Properties only (classification commands safely skipped)
-- **Entity Framework Core 8** (`Microsoft.EntityFrameworkCore.SqlServer` 8.0.22)
+- **Entity Framework Core 10** (`Microsoft.EntityFrameworkCore.SqlServer` 10.0.x)
+
+Use version 1.x for .NET 8 and Entity Framework Core 8. See the
+[changelog](https://github.com/talhadurusu/EFCore.DataClassification/blob/master/CHANGELOG.md) before upgrading.
 
 ## Features
 
@@ -147,22 +151,27 @@ These operations are automatically ordered correctly:
 ## Error Handling
 
 Invalid configuration throws `DataClassificationException` with clear messages:
-- Invalid rank values
+- Undefined rank values
 - Label/information type too long (max 128 chars)
+- Label/information type containing control characters, including line breaks
 
 ## Projects
 
 - **`EFCore.DataClassification`** - Core library
-- **`EFCore.DataClassification.Tests`** - Test suite (74 tests)
+- **`EFCore.DataClassification.Tests`** - Unit tests (no database needed)
+- **`EFCore.DataClassification.IntegrationTests`** - Tests against SQL Server in Docker
 - **`EFCore.DataClassification.WebApi`** - Example Web API with sample entities
 
 ## Example Web API
 
 The `EFCore.DataClassification.WebApi` project demonstrates:
 - Configuration in `Program.cs` and `AppDbContext`
-- Multiple entity examples (User, Admin, Customer, Game, Car, etc.)
+- Classified entities (`User`, `Admin`) and an unclassified one (`Game`)
 - API endpoints for querying classification metadata
 - Global exception handling
+
+The metadata endpoints describe where sensitive data is stored. In Development they are open. Elsewhere they
+require an authenticated user, and the example issues no tokens: plug in your own authentication.
 
 Run the example:
 ```bash
@@ -180,7 +189,11 @@ Test suite includes:
 - Attribute and extension tests
 - SQL generator tests
 - Migration model differ tests (ordering, edge cases)
-- Integration tests
+- T-SQL syntax checks of the generated commands
+- Integration tests against SQL Server
+
+The SQL Server tests need Docker and are skipped without it. Set `REQUIRE_SQLSERVER_TESTS=true` to make
+them fail instead, as CI does.
 
 ## License
 
