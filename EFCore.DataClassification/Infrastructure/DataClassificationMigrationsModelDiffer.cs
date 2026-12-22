@@ -104,9 +104,13 @@ namespace EFCore.DataClassification.Infrastructure {
 
             var isRenamed = !string.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase);
 
+            // Removes run after a table rename but before a column rename,
+            // so they need the new table name and the old column name.
+            var removeOperation = GenerateRemoveOperation(target.Table, source.Name);
+
             if (sourceProperty is not null && targetProperty is null) {
                 if (sourceHasClassification)
-                    ops.Add(GenerateRemoveOperation(source));
+                    ops.Add(removeOperation);
                 return ops;
             }
 
@@ -117,7 +121,7 @@ namespace EFCore.DataClassification.Infrastructure {
             }
 
             if (sourceHasClassification && !targetHasClassification) {
-                ops.Add(GenerateRemoveOperation(isRenamed ? source : target));
+                ops.Add(removeOperation);
                 return ops;
             }
 
@@ -128,10 +132,12 @@ namespace EFCore.DataClassification.Infrastructure {
 
             if (sourceHasClassification && targetHasClassification) {
                 if (isRenamed) {
-                    ops.Add(GenerateRemoveOperation(source));
+                    ops.Add(removeOperation);
                     ops.Add(GenerateCreateOperation(target, targetProperty!));
-                } else if (HasDataClassificationChanged(sourceProperty!, targetProperty!)) {
-                    ops.Add(GenerateRemoveOperation(target));
+                } else if (HasDataClassificationChanged(sourceProperty!, targetProperty!)
+                           || IsColumnRebuilt(source, target)) {
+                    // A rebuilt column loses its metadata, so it is rewritten even when unchanged.
+                    ops.Add(removeOperation);
                     ops.Add(GenerateCreateOperation(target, targetProperty!));
                 }
             }
@@ -230,16 +236,41 @@ namespace EFCore.DataClassification.Infrastructure {
         }
 
         /// <summary>
-        /// Gets the first mapped property for the given column.
+        /// Matches the condition under which the SQL Server generator drops and re-adds an altered column.
+        /// </summary>
+        private static bool IsColumnRebuilt(IColumn source, IColumn target)
+            => source.ComputedColumnSql != target.ComputedColumnSql
+               || source.IsStored != target.IsStored;
+
+        /// <summary>
+        /// Gets the mapped property that determines the classification of the given column.
         /// </summary>
         /// <param name="column">The column to get the mapped property for.</param>
-        /// <returns>The first mapped property, or <c>null</c> if no property is mapped to this column.</returns>
+        /// <returns>The selected property, or <c>null</c> if no property is mapped to this column.</returns>
         /// <remarks>
-        /// Uses <see cref="Enumerable.FirstOrDefault{TSource}(IEnumerable{TSource})"/> to return the first mapped property.
-        /// In typical EF Core scenarios, a column maps to exactly one property, so this returns the expected property.
+        /// Several properties can share a column (for example TPH siblings). Classified properties win;
+        /// among them the highest rank is used, and ties keep the mapping order.
+        /// Without any classified property, the first mapped property is returned.
+        /// Conflicting classifications do not throw, because old snapshots are processed here too.
         /// </remarks>
-        private static IProperty? GetMappedProperty(IColumn column)
-            => column.PropertyMappings.FirstOrDefault()?.Property;
+        private static IProperty? GetMappedProperty(IColumn column) {
+            var properties = column.PropertyMappings.Select(m => m.Property).ToList();
+
+            return properties.Where(HasClassification).OrderByDescending(GetRankOrder).FirstOrDefault()
+                   ?? properties.FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Orders ranks as None/absent &lt; Low &lt; Medium &lt; High &lt; Critical; unknown values come last.
+        /// </summary>
+        private static int GetRankOrder(IProperty property) {
+            var rank = GetAnnotation(property, DataClassificationConstants.Rank);
+            if (string.IsNullOrWhiteSpace(rank))
+                return 0;
+
+            return Array.FindIndex(DataClassificationConstants.AllowedRanks,
+                r => r.Equals(rank.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
 
         /// <summary>
         /// Checks if a property has any classification metadata (label, informationType, or rank).
@@ -265,10 +296,13 @@ namespace EFCore.DataClassification.Infrastructure {
             };
 
         private static RemoveDataClassificationOperation GenerateRemoveOperation(IColumn column)
+            => GenerateRemoveOperation(column.Table, column.Name);
+
+        private static RemoveDataClassificationOperation GenerateRemoveOperation(ITable table, string columnName)
             => new() {
-                Schema = column.Table.Schema,
-                Table = column.Table.Name,
-                Column = column.Name
+                Schema = table.Schema,
+                Table = table.Name,
+                Column = columnName
             };
 
         private static string? GetAnnotation(IProperty property, string key)
