@@ -9,11 +9,14 @@ namespace EFCore.DataClassification.WebApi.Models {
 
         public string UserName { get; set; } = string.Empty;
 
+        [DataClassification("Confidential", "Home Address", SensitivityRank.Medium)]
         public string Adress { get; set; } = string.Empty;
 
      
+        [DataClassification("Confidential", "Email Address", SensitivityRank.High)]
         public string? Email { get; set; }
 
+        [DataClassification("Confidential", "Phone Number", SensitivityRank.High)]
         public string PhoneNumber { get; set; } = string.Empty;
 
        

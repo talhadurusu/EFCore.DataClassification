@@ -1,9 +1,19 @@
 using EFCore.DataClassification.Extensions;
 using EFCore.DataClassification.WebApi.Middleware;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+// Lets "dotnet ef" write classification operations into migrations.
+[assembly: DesignTimeServicesReference("EFCore.DataClassification.DesignTime.DataClassificationDesignTimeServices, EFCore.DataClassification")]
 
 namespace EFCore.DataClassification.WebApi {
     public class Program {
+        /// <summary>
+        /// Protects the endpoints that describe where sensitive data is stored.
+        /// </summary>
+        public const string ClassificationMetadataPolicy = "ClassificationMetadata";
+
         public static void Main(string[] args) {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -17,6 +27,20 @@ namespace EFCore.DataClassification.WebApi {
 
             });
             
+            // Replace this with your own authentication (for example JWT bearer tokens of your identity
+            // provider). This sample issues no tokens, so outside Development every request is rejected.
+            builder.Services.AddAuthentication(BearerTokenDefaults.AuthenticationScheme)
+                .AddBearerToken();
+
+            builder.Services.AddAuthorization(options =>
+                options.AddPolicy(ClassificationMetadataPolicy, policy => {
+                    if (builder.Environment.IsDevelopment())
+                        policy.RequireAssertion(_ => true);
+                    else
+                        // Narrow this down to the people who may see the metadata, e.g. with RequireRole.
+                        policy.RequireAuthenticatedUser();
+                }));
+
             builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
             builder.Services.AddProblemDetails();
 
@@ -28,16 +52,18 @@ namespace EFCore.DataClassification.WebApi {
             var app = builder.Build();
 
             // Configure the HTTP request pipeline.
+
+            // Exception handling middleware (must be first!)
+            app.UseExceptionHandler();
+
             if (app.Environment.IsDevelopment()) {
                 app.UseSwagger();
                 app.UseSwaggerUI();
             }
 
-            // Exception handling middleware (must be first!)
-            app.UseExceptionHandler();
-
             app.UseHttpsRedirection();
 
+            app.UseAuthentication();
             app.UseAuthorization();
 
 

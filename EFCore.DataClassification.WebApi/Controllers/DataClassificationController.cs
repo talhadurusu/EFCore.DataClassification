@@ -1,4 +1,5 @@
 ﻿using EFCore.DataClassification.WebApi.DTOs;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
@@ -13,6 +14,7 @@ namespace EFCore.DataClassification.WebApi.Controllers;
 /// Exception handling: GlobalExceptionHandler automatically catches all errors
 /// </summary>
 [ApiController]
+[Authorize(Policy = Program.ClassificationMetadataPolicy)]
 [Route("api/[controller]")]
 [Produces("application/json")]
 public class DataClassificationController : ControllerBase
@@ -83,7 +85,9 @@ public class DataClassificationController : ControllerBase
 
         
         var utf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
-        return File(utf8Bom.GetBytes(sb.ToString()), "text/csv; charset=utf-8", fileName);
+        // GetBytes does not write the byte order mark, which Excel needs to detect UTF-8.
+        byte[] content = [.. utf8Bom.GetPreamble(), .. utf8Bom.GetBytes(sb.ToString())];
+        return File(content, "text/csv; charset=utf-8", fileName);
     }
 
    
@@ -219,29 +223,7 @@ public class DataClassificationController : ControllerBase
                 AND sc.minor_id = c.column_id
             ORDER BY o.name, c.name";
 
-        var results = new List<ClassificationMetadataDto>();
-
-        await using var connection = _context.Database.GetDbConnection();
-        await connection.OpenAsync();
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
-
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
-        {
-            results.Add(new ClassificationMetadataDto
-            {
-                Schema = reader.GetString(0),
-                Table = reader.GetString(1),
-                Column = reader.GetString(2),
-                Label = reader.IsDBNull(3) ? null : reader.GetString(3),
-                InformationType = reader.IsDBNull(4) ? null : reader.GetString(4),
-                Rank = reader.IsDBNull(5) ? null : reader.GetString(5)
-            });
-        }
-
-        return results;
+        return await ReadMetadataAsync(sql);
     }
 
     /// <summary>
@@ -254,36 +236,48 @@ public class DataClassificationController : ControllerBase
                 SCHEMA_NAME(t.schema_id) AS SchemaName,
                 t.name AS TableName,
                 c.name AS ColumnName,
-                MAX(CASE WHEN ep.name = 'DataClassification_Label' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS Label,
-                MAX(CASE WHEN ep.name = 'DataClassification_InformationType' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS InformationType,
-                MAX(CASE WHEN ep.name = 'DataClassification_Rank' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS Rank
+                MAX(CASE WHEN ep.name = 'DataClassification:Label' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS Label,
+                MAX(CASE WHEN ep.name = 'DataClassification:InformationType' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS InformationType,
+                MAX(CASE WHEN ep.name = 'DataClassification:Rank' THEN CAST(ep.value AS NVARCHAR(MAX)) END) AS Rank
             FROM sys.extended_properties ep
             JOIN sys.tables t ON ep.major_id = t.object_id
             JOIN sys.columns c ON ep.major_id = c.object_id AND ep.minor_id = c.column_id
-            WHERE ep.name LIKE 'DataClassification_%'
+            WHERE ep.class = 1
+              AND ep.name IN ('DataClassification:Label', 'DataClassification:InformationType', 'DataClassification:Rank')
             GROUP BY t.schema_id, t.name, c.name
             ORDER BY t.name, c.name";
 
+        return await ReadMetadataAsync(sql);
+    }
+
+    private async Task<List<ClassificationMetadataDto>> ReadMetadataAsync(string sql)
+    {
         var results = new List<ClassificationMetadataDto>();
 
-        await using var connection = _context.Database.GetDbConnection();
-        await connection.OpenAsync();
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
-
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        // The connection belongs to the DbContext: open and close it, but do not dispose it.
+        await _context.Database.OpenConnectionAsync();
+        try
         {
-            results.Add(new ClassificationMetadataDto
+            await using var command = _context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = sql;
+
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
             {
-                Schema = reader.GetString(0),
-                Table = reader.GetString(1),
-                Column = reader.GetString(2),
-                Label = reader.IsDBNull(3) ? null : reader.GetString(3),
-                InformationType = reader.IsDBNull(4) ? null : reader.GetString(4),
-                Rank = reader.IsDBNull(5) ? null : reader.GetString(5)
-            });
+                results.Add(new ClassificationMetadataDto
+                {
+                    Schema = reader.GetString(0),
+                    Table = reader.GetString(1),
+                    Column = reader.GetString(2),
+                    Label = reader.IsDBNull(3) ? null : reader.GetString(3),
+                    InformationType = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    Rank = reader.IsDBNull(5) ? null : reader.GetString(5)
+                });
+            }
+        }
+        finally
+        {
+            await _context.Database.CloseConnectionAsync();
         }
 
         return results;
