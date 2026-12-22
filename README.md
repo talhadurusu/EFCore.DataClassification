@@ -55,7 +55,22 @@ public class Customer
 
 **Valid ranks:** `None`, `Low`, `Medium`, `High`, `Critical`
 
-### 5. Create and Apply Migration
+### 5. Register Design-Time Services
+
+`dotnet ef` needs the library's design-time services to write classification operations into migrations.
+The startup project must reference the `Microsoft.EntityFrameworkCore.Design` package:
+
+```bash
+dotnet add package Microsoft.EntityFrameworkCore.Design --version 8.0.22
+```
+
+Then add this assembly attribute to any `.cs` file of the startup project (for example at the top of `Program.cs`, after the `using` directives):
+
+```csharp
+[assembly: Microsoft.EntityFrameworkCore.Design.DesignTimeServicesReference("EFCore.DataClassification.DesignTime.DataClassificationDesignTimeServices, EFCore.DataClassification")]
+```
+
+### 6. Create and Apply Migration
 
 ```bash
 dotnet ef migrations add AddDataClassification
@@ -138,7 +153,7 @@ Invalid configuration throws `DataClassificationException` with clear messages:
 ## Projects
 
 - **`EFCore.DataClassification`** - Core library
-- **`EFCore.DataClassification.Tests`** - Test suite (55 tests)
+- **`EFCore.DataClassification.Tests`** - Test suite (74 tests)
 - **`EFCore.DataClassification.WebApi`** - Example Web API with sample entities
 
 ## Example Web API
