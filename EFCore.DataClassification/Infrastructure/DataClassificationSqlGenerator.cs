@@ -15,6 +15,15 @@ namespace EFCore.DataClassification.Infrastructure {
     /// </summary>
     public sealed class DataClassificationSqlGenerator : SqlServerMigrationsSqlGenerator {
 
+        /// <summary>
+        /// Engines with native sensitivity classification: SQL Server 2019+ (version 15+),
+        /// Azure SQL Database (engine edition 5) and Azure SQL Managed Instance (engine edition 8).
+        /// Azure reports product version 12, so the version check alone would skip it.
+        /// </summary>
+        private const string SupportsSensitivityClassificationCondition =
+            "TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15 " +
+            "OR TRY_CONVERT(int, SERVERPROPERTY('EngineEdition')) IN (5, 8)";
+
         #region Ctor
         public DataClassificationSqlGenerator(
             MigrationsSqlGeneratorDependencies dependencies,
@@ -222,7 +231,7 @@ namespace EFCore.DataClassification.Infrastructure {
         #region Sensitivity classification helpers
 
         /// <summary>
-        /// Drops SQL Server sensitivity classification. Only runs on SQL Server 2019+ (version 15+).
+        /// Drops SQL Server sensitivity classification. Only runs on SQL Server 2019+ and Azure SQL.
         /// </summary>
         private void AppendDropSensitivityClassification(
             MigrationCommandListBuilder builder,
@@ -253,7 +262,7 @@ namespace EFCore.DataClassification.Infrastructure {
             var innerSqlLiteral = stringMapping.GenerateSqlLiteral(innerSql);
             builder.AppendLine(
                $"""
-                 IF TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15
+                 IF {SupportsSensitivityClassificationCondition}
                  BEGIN
                  DECLARE @__dc_stmt nvarchar(max) = {innerSqlLiteral};
                  EXEC sys.sp_executesql @__dc_stmt;
@@ -267,7 +276,7 @@ namespace EFCore.DataClassification.Infrastructure {
 
         /// <summary>
         /// Adds SQL Server sensitivity classification. Converts C# rank enum to SQL keywords (LOW, MEDIUM, etc).
-        /// Only runs on SQL Server 2019+ (version 15+).
+        /// Only runs on SQL Server 2019+ and Azure SQL.
         /// </summary>
         private void AppendSensitivityClassification(MigrationCommandListBuilder builder, string schemaName, string tableName, string columnName, string? label, string? informationType, string? rankString) {
             if (string.IsNullOrWhiteSpace(label)
@@ -319,7 +328,7 @@ namespace EFCore.DataClassification.Infrastructure {
             var innerSqlLiteral = stringMapping.GenerateSqlLiteral(innerSql);
             builder.AppendLine(
                 $"""
-                IF TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15
+                IF {SupportsSensitivityClassificationCondition}
                 BEGIN
                     DECLARE @__dc_stmt nvarchar(max) = {innerSqlLiteral};
                     EXEC sys.sp_executesql @__dc_stmt;

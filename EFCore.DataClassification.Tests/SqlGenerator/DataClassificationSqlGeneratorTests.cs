@@ -69,6 +69,41 @@ public class DataClassificationSqlGeneratorTests {
         Assert.Contains("[dbo].[Users]", sql);
     }
 
+    private const string NativeClassificationGuard =
+        "IF TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15 " +
+        "OR TRY_CONVERT(int, SERVERPROPERTY('EngineEdition')) IN (5, 8)";
+
+    [Fact]
+    public void Generate_CreateDataClassificationOperation_GuardIncludesAzureSqlEngines() {
+        var operation = new CreateDataClassificationOperation {
+            Schema = "dbo",
+            Table = "Users",
+            Column = "Email",
+            Label = "Confidential",
+            InformationType = "Email Address",
+            Rank = "High"
+        };
+
+        var sql = GenerateSql(operation);
+
+        Assert.Contains("ADD SENSITIVITY CLASSIFICATION", sql);
+        Assert.Contains(NativeClassificationGuard, sql);
+    }
+
+    [Fact]
+    public void Generate_RemoveDataClassificationOperation_GuardIncludesAzureSqlEngines() {
+        var operation = new RemoveDataClassificationOperation {
+            Schema = "dbo",
+            Table = "Users",
+            Column = "Email"
+        };
+
+        var sql = GenerateSql(operation);
+
+        Assert.Contains("DROP SENSITIVITY CLASSIFICATION", sql);
+        Assert.Contains(NativeClassificationGuard, sql);
+    }
+
     [Fact]
     public void Generate_DropColumnWithClassification_ClearsMetadataFirst() {
         // Arrange: According to the new architecture, first Remove, then DropColumn
