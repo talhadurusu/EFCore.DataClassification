@@ -40,14 +40,14 @@ public class PropertyBuilderExtensionsTests
     }
 
     [Fact]
-    public void HasDataClassification_NonGeneric_SetsAllAnnotations()
+    public void HasDataClassification_StringNamedProperty_SetsAllAnnotations()
     {
         // Arrange
-        var options = new DbContextOptionsBuilder<TestDbContextNonGeneric>()
-            .UseInMemoryDatabase("test_nongeneric")
+        var options = new DbContextOptionsBuilder<TestDbContextStringNamedProperty>()
+            .UseInMemoryDatabase("test_string_named_property")
             .Options;
 
-        using var context = new TestDbContextNonGeneric(options);
+        using var context = new TestDbContextStringNamedProperty(options);
 
         // Assert
         var entity = context.Model.FindEntityType(typeof(TestUser))!;
@@ -91,15 +91,15 @@ public class PropertyBuilderExtensionsTests
         }
     }
 
-    private class TestDbContextNonGeneric : DbContext
+    private class TestDbContextStringNamedProperty : DbContext
     {
-        public TestDbContextNonGeneric(DbContextOptions<TestDbContextNonGeneric> options) : base(options) { }
+        public TestDbContextStringNamedProperty(DbContextOptions<TestDbContextStringNamedProperty> options) : base(options) { }
         public DbSet<TestUser> Users => Set<TestUser>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<TestUser>()
-                .Property("Email")
+                .Property<string>("Email")
                 .HasDataClassification("Confidential", "Email Address", SensitivityRank.High);
         }
     }
