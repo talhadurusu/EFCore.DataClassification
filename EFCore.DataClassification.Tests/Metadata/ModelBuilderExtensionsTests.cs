@@ -108,7 +108,7 @@ public class ModelBuilderExtensionsTests
         // Assert
         var entityWithAttr = context.Model.FindEntityType(typeof(UserWithAttribute))!;
         var emailWithAttr = entityWithAttr.FindProperty(nameof(UserWithAttribute.Email))!;
-        Assert.NotNull(emailWithAttr.FindAnnotation(DataClassificationConstants.Label)?.Value);
+        Assert.Equal("Confidential", emailWithAttr.FindAnnotation(DataClassificationConstants.Label)?.Value);
 
         var entityWithoutAttr = context.Model.FindEntityType(typeof(UserWithoutAttribute))!;
         var emailWithoutAttr = entityWithoutAttr.FindProperty(nameof(UserWithoutAttribute.Email))!;

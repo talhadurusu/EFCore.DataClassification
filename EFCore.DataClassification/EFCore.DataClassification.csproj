@@ -1,21 +1,21 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     
     <!-- NuGet Package Metadata -->
     <PackageId>EFCore.DataClassification</PackageId>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <Authors>Talha Durusu</Authors>
-    <Description>Entity Framework Core 8 extension library for SQL Server data classification support. Automatically generates SQL Server sensitivity classification metadata and extended properties through migrations.</Description>
+    <Description>Entity Framework Core 10 extension library for SQL Server data classification support. Automatically generates SQL Server sensitivity classification metadata and extended properties through migrations.</Description>
     <PackageTags>EntityFrameworkCore;EFCore;EF;SQLServer;DataClassification;Sensitivity;Migrations;Security</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     
-    <RepositoryUrl>https://github.com/talhadurusu/EFCore.DataClassification_GraduaatProef</RepositoryUrl>
+    <RepositoryUrl>https://github.com/talhadurusu/EFCore.DataClassification</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageProjectUrl>https://github.com/talhadurusu/EFCore.DataClassification_GraduaatProef</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/talhadurusu/EFCore.DataClassification</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
@@ -24,11 +24,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.22">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.22" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.22" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
   </ItemGroup>
 
   <!-- Include README.md in the package -->

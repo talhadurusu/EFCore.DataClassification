@@ -225,16 +225,4 @@ public class CriticalOrderingTests {
             $"Actual: Alter at {alterIndex}, Create at {createIndex}. " +
             $"This will cause SQL error: 'Column type mismatch'");
     }
-
-    /// <summary>
-    /// STRESS TEST: Multiple operations on different tables
-    /// This catches bugs where sorting affects other operations
-    /// </summary>
-    [Fact]
-    public void BugCatcher_MultipleOperations_EachMustHaveCorrectOrder() {
-        // This test will be added if needed
-        // For now, the 3 tests above are sufficient
-        Assert.True(true, "Placeholder for multi-table stress test");
-    }
 }
-

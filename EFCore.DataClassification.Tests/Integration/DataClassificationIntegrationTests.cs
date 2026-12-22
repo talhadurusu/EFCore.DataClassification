@@ -1,21 +1,17 @@
 ﻿using System;
 using System.Linq;
-using EFCore.DataClassification.Infrastructure;
+using EFCore.DataClassification.Extensions;
 using EFCore.DataClassification.Operations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.EntityFrameworkCore.Update.Internal;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace EFCore.DataClassification.Tests.Integration {
 
-    #pragma warning disable EF1001 
-    public class DataClassificationIntegrationTests {
+        public class DataClassificationIntegrationTests {
         private const string ConnectionString =
             "Server=(localdb)\\mssqllocaldb;Database=Fake;Trusted_Connection=True;TrustServerCertificate=True";
 
@@ -131,25 +127,15 @@ namespace EFCore.DataClassification.Tests.Integration {
 
         // Helper: DataClassificationMigrationsModelDiffer instance
 
-        private static DataClassificationMigrationsModelDiffer CreateDiffer() {
+        private static IMigrationsModelDiffer CreateDiffer() {
           
             var options = new DbContextOptionsBuilder()
                 .UseSqlServer(ConnectionString)
+                .UseDataClassificationSqlServer()
                 .Options;
 
             using var context = new DbContext(options);
-            var sp = ((IInfrastructure<IServiceProvider>)context).Instance;
-
-            var typeMappingSource = sp.GetRequiredService<IRelationalTypeMappingSource>();
-            var migrationsAnnotationProvider = sp.GetRequiredService<IMigrationsAnnotationProvider>();
-            var rowIdentityMapFactory = sp.GetRequiredService<IRowIdentityMapFactory>();
-            var commandBatchDeps = sp.GetRequiredService<CommandBatchPreparerDependencies>();
-
-            return new DataClassificationMigrationsModelDiffer(
-                typeMappingSource,
-                migrationsAnnotationProvider,
-                rowIdentityMapFactory,
-                commandBatchDeps);
+            return context.GetService<IMigrationsModelDiffer>();
         }
 
  

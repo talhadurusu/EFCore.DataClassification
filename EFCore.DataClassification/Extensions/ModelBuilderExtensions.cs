@@ -1,32 +1,19 @@
-﻿using EFCore.DataClassification.Annotations;
-using EFCore.DataClassification.Attributes;
+﻿using EFCore.DataClassification.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using System.Reflection;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace EFCore.DataClassification.Extensions {
     public static class ModelBuilderExtensions {
         /// <summary>
-        /// Scans all entities in the project and finds properties with the [DataClassification] attribute.
+        /// Scans the entities configured so far and finds properties with the [DataClassification] attribute.
         /// Saves the found data as EF Core Metadata (Annotation).
         /// </summary>
-        public static void UseDataClassification(this ModelBuilder modelBuilder) {
-            foreach (var entityType in modelBuilder.Model.GetEntityTypes()) {
-                var clrType = entityType.ClrType;
-                if (clrType == null) continue;
-
-                foreach (var property in entityType.GetProperties()) {
-                    var memberInfo = property.PropertyInfo;
-                    if (memberInfo == null) continue;
-
-                    var attribute = memberInfo.GetCustomAttribute<DataClassificationAttribute>();
-
-                    if (attribute != null) {
-                        property.SetAnnotation(DataClassificationConstants.Label, attribute.Label);
-                        property.SetAnnotation(DataClassificationConstants.InformationType, attribute.InformationType);
-                        property.SetAnnotation(DataClassificationConstants.Rank, attribute.Rank);
-                    }
-                }
-            }
-        }
+        /// <remarks>
+        /// Optional when <see cref="DbContextOptionsBuilderExtensions.UseDataClassificationSqlServer"/> is used,
+        /// because attributes are then applied automatically when the model is finalized.
+        /// The Fluent API takes precedence over attributes, whether it is called before or after this method.
+        /// </remarks>
+        public static void UseDataClassification(this ModelBuilder modelBuilder)
+            => DataClassificationConvention.Apply((IConventionModel)modelBuilder.Model);
     }
 }

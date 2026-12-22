@@ -166,61 +166,30 @@ public class MissingCriticalTests {
         var operations = differ.GetDifferences(sourceModel, targetModel).ToList();
 
         // Assert
-        var emailRemove = operations.OfType<RemoveDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "Email");
-        var emailRename = operations.OfType<RenameColumnOperation>()
-            .SingleOrDefault(op => op.Name == "Email");
-        var emailCreate = operations.OfType<CreateDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "EmailAddress");
+        // Old columns lose their metadata, new columns get the classification of the target model.
+        Assert.Equal(
+            new[] { "Email", "Phone", "SSN" },
+            operations.OfType<RemoveDataClassificationOperation>().Select(o => o.Column).Order());
+        Assert.Equal(
+            new[] { "Address:Address:Low", "EmailAddress:Email:Medium", "Phone:Phone:Medium" },
+            operations.OfType<CreateDataClassificationOperation>()
+                .Select(o => $"{o.Column}:{o.InformationType}:{o.Rank}").Order());
 
-        var phoneRemove = operations.OfType<RemoveDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "Phone");
-        var phoneAlter = operations.OfType<AlterColumnOperation>()
-            .SingleOrDefault(op => op.Name == "Phone");
-        var phoneCreate = operations.OfType<CreateDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "Phone");
+        int Remove(string column) => operations.FindIndex(o => o is RemoveDataClassificationOperation r && r.Column == column);
+        int Create(string column) => operations.FindIndex(o => o is CreateDataClassificationOperation c && c.Column == column);
 
-        var ssnRemove = operations.OfType<RemoveDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "SSN");
-        var ssnDrop = operations.OfType<DropColumnOperation>()
-            .SingleOrDefault(op => op.Name == "SSN");
+        // EF pairs the other columns into two renames.
+        var renames = operations.OfType<RenameColumnOperation>().ToList();
+        Assert.Equal(2, renames.Count);
+        Assert.All(renames, rename => {
+            Assert.InRange(Remove(rename.Name), 0, operations.IndexOf(rename) - 1);
+            Assert.True(operations.IndexOf(rename) < Create(rename.NewName));
+        });
 
-        var addressAdd = operations.OfType<AddColumnOperation>()
-            .SingleOrDefault(op => op.Name == "Address");
-        var addressCreate = operations.OfType<CreateDataClassificationOperation>()
-            .SingleOrDefault(op => op.Column == "Address");
-
-        if (emailRemove != null && emailRename != null && emailCreate != null) {
-            var removeIdx = operations.IndexOf(emailRemove);
-            var renameIdx = operations.IndexOf(emailRename);
-            var createIdx = operations.IndexOf(emailCreate);
-            
-            Assert.True(removeIdx < renameIdx,
-                $"BUG: Email Remove ({removeIdx}) must come before Rename ({renameIdx})");
-            Assert.True(renameIdx < createIdx,
-                $"BUG: Email Rename ({renameIdx}) must come before Create ({createIdx})");
-        }
-
-        if (phoneRemove != null && phoneAlter != null && phoneCreate != null) {
-            var removeIdx = operations.IndexOf(phoneRemove);
-            var alterIdx = operations.IndexOf(phoneAlter);
-            var createIdx = operations.IndexOf(phoneCreate);
-            
-            Assert.True(removeIdx < alterIdx,
-                $"BUG: Phone Remove ({removeIdx}) must come before Alter ({alterIdx})");
-            Assert.True(alterIdx < createIdx,
-                $"BUG: Phone Alter ({alterIdx}) must come before Create ({createIdx})");
-        }
-
-        if (ssnRemove != null && ssnDrop != null) {
-            Assert.True(operations.IndexOf(ssnRemove) < operations.IndexOf(ssnDrop),
-                $"BUG: SSN Remove must come before Drop");
-        }
-
-        if (addressAdd != null && addressCreate != null) {
-            Assert.True(operations.IndexOf(addressAdd) < operations.IndexOf(addressCreate),
-                $"BUG: Address Add must come before Create classification");
-        }
+        var alter = operations.FindIndex(o => o is AlterColumnOperation { Name: "Phone" });
+        Assert.InRange(alter, 0, operations.Count - 1);
+        Assert.True(Remove("Phone") < alter);
+        Assert.True(alter < Create("Phone"));
     }
 
     /// <summary>
@@ -250,11 +219,10 @@ public class MissingCriticalTests {
     }
 
     /// <summary>
-    /// CRITICAL TEST: Schema equivalence (null and "dbo" should be treated as same)
-    /// This tests the SchemaEquals helper method
+    /// CRITICAL TEST: Two equal models must not rewrite any classification
     /// </summary>
     [Fact]
-    public void BugCatcher_SchemaEquivalence_NullAndDboAreSame() {
+    public void BugCatcher_IdenticalModels_ProduceNoClassificationOperations() {
         // Arrange
         using var ctx1 = CreateCtx<Ctx_MultipleClassifiedColumns>();
         using var ctx2 = CreateCtx<Ctx_MultipleClassifiedColumns>();

@@ -196,6 +196,39 @@ public class DataClassificationMigrationsModelDifferColumnChangeTests {
 
     #endregion
 
+    #region Unqualified and dbo tables with the same name
+
+    [Fact]
+    public void UnqualifiedAndDboTables_AreNotTreatedAsTheSameTable() {
+        var operations = Diff(
+            mb => ConfigureTwoSchemas(mb, "Email"),
+            mb => ConfigureTwoSchemas(mb, "EmailAddress"));
+
+        foreach (var schema in new[] { null, "dbo" }) {
+            var remove = Assert.Single(operations.OfType<RemoveDataClassificationOperation>(), o => o.Schema == schema);
+            var rename = Assert.Single(operations.OfType<RenameColumnOperation>(), o => o.Schema == schema);
+            var create = Assert.Single(operations.OfType<CreateDataClassificationOperation>(), o => o.Schema == schema);
+
+            Assert.True(operations.IndexOf(remove) < operations.IndexOf(rename));
+            Assert.True(operations.IndexOf(rename) < operations.IndexOf(create));
+        }
+    }
+
+    private static void ConfigureTwoSchemas(ModelBuilder mb, string column) {
+        mb.Entity<Person>(b => {
+            b.ToTable("Users");
+            b.Property(p => p.FirstName).HasColumnName(column)
+                .HasDataClassification("PII", "Email", SensitivityRank.High);
+        });
+        mb.Entity<Contact>(b => {
+            b.ToTable("Users", "dbo");
+            b.Property(p => p.Email).HasColumnName(column)
+                .HasDataClassification("PII", "Email", SensitivityRank.High);
+        });
+    }
+
+    #endregion
+
     #region Helpers and test models
 
     private static List<MigrationOperation> Diff(Action<ModelBuilder>? source, Action<ModelBuilder> target) {
@@ -235,6 +268,11 @@ public class DataClassificationMigrationsModelDifferColumnChangeTests {
     private class Person {
         public int Id { get; set; }
         public string FirstName { get; set; } = "";
+    }
+
+    private class Contact {
+        public int Id { get; set; }
+        public string Email { get; set; } = "";
     }
 
     private class Alpha : Person {

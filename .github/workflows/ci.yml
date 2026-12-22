@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore -warnaserror
+
+      - name: Unit tests
+        run: dotnet test EFCore.DataClassification.Tests -c Release --no-build
+
+      - name: SQL Server tests
+        run: dotnet test EFCore.DataClassification.IntegrationTests -c Release --no-build
+        env:
+          REQUIRE_SQLSERVER_TESTS: 'true'
+
+      - name: Pack
+        run: dotnet pack EFCore.DataClassification -c Release --no-build -o artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-package
+          path: artifacts/*nupkg
+          if-no-files-found: error

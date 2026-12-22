@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -9,6 +10,7 @@ namespace EFCore.DataClassification.Extensions {
         public void ApplyServices(IServiceCollection services) {
             services.Replace(ServiceDescriptor.Scoped<IMigrationsSqlGenerator, DataClassificationSqlGenerator>());
             services.Replace(ServiceDescriptor.Scoped<IMigrationsModelDiffer, DataClassificationMigrationsModelDiffer>());
+            new EntityFrameworkServicesBuilder(services).TryAdd<IConventionSetPlugin, DataClassificationConventionSetPlugin>();
 
         }
 

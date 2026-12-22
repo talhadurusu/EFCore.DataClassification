@@ -23,11 +23,13 @@ namespace EFCore.DataClassification.Infrastructure {
         public DataClassificationMigrationsModelDiffer(
             IRelationalTypeMappingSource typeMappingSource,
             IMigrationsAnnotationProvider migrationsAnnotationProvider,
+            IRelationalAnnotationProvider relationalAnnotationProvider,
             IRowIdentityMapFactory rowIdentityMapFactory,
             CommandBatchPreparerDependencies commandBatchPreparerDependencies)
             : base(
                 typeMappingSource,
                 migrationsAnnotationProvider,
+                relationalAnnotationProvider,
                 rowIdentityMapFactory,
                 commandBatchPreparerDependencies) {
         }
@@ -211,13 +213,11 @@ namespace EFCore.DataClassification.Infrastructure {
         }
 
         /// <summary>
-        /// Compares schemas considering null and "dbo" as equivalent.
+        /// Compares schema names. No schema means the default schema of the database user, which is not
+        /// necessarily "dbo", so it only equals another missing schema.
         /// </summary>
-        private static bool SchemaEquals(string? schema1, string? schema2) {
-            var s1 = string.IsNullOrEmpty(schema1) ? DataClassificationConstants.DefaultSchema : schema1;
-            var s2 = string.IsNullOrEmpty(schema2) ? DataClassificationConstants.DefaultSchema : schema2;
-            return string.Equals(s1, s2, StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool SchemaEquals(string? schema1, string? schema2)
+            => string.Equals(schema1 ?? string.Empty, schema2 ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
         #endregion
 

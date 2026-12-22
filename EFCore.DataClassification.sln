@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EFCore.DataClassification.T
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EFCore.DataClassification.WebApi", "EFCore.DataClassification.WebApi\EFCore.DataClassification.WebApi.csproj", "{C014213A-2EF7-4646-97DF-2D832DFAE8D8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EFCore.DataClassification.IntegrationTests", "EFCore.DataClassification.IntegrationTests\EFCore.DataClassification.IntegrationTests.csproj", "{31CACA14-2E9E-4329-8A8B-9D2E439FE33B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,10 @@ Global
 		{C014213A-2EF7-4646-97DF-2D832DFAE8D8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C014213A-2EF7-4646-97DF-2D832DFAE8D8}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C014213A-2EF7-4646-97DF-2D832DFAE8D8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{31CACA14-2E9E-4329-8A8B-9D2E439FE33B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{31CACA14-2E9E-4329-8A8B-9D2E439FE33B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{31CACA14-2E9E-4329-8A8B-9D2E439FE33B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{31CACA14-2E9E-4329-8A8B-9D2E439FE33B}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
