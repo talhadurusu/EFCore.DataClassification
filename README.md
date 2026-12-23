@@ -99,9 +99,149 @@ The Fluent API always wins over the attribute, whatever the order of the calls.
 
 ### Default schema
 
-A table without an explicit schema is classified in the default schema of the database user who runs the
-migration, which is where EF Core creates it. If the table lives in another schema than that default,
-configure it with `ToTable("Users", "dbo")` or `HasDefaultSchema`.
+A table without an explicit schema is looked up when the migration runs, the way SQL Server resolves
+unqualified names: first in the default schema of the database user, then in `dbo`. For a table in any other
+schema, configure it with `ToTable("Users", "sales")` or `HasDefaultSchema`.
+
+## Ready-made attributes
+
+```csharp
+using EFCore.DataClassification.Attributes;
+using EFCore.DataClassification.Models;
+
+public class Employee
+{
+    public int Id { get; set; }
+
+    [Pii]
+    public string Name { get; set; } = "";
+
+    [Pii("Date Of Birth", SensitivityRank.High)]
+    public DateOnly BirthDate { get; set; }
+
+    [Financial("Banking")]
+    public string Iban { get; set; } = "";
+
+    [Health]
+    public string? Allergies { get; set; }
+
+    [Credentials]
+    public string PasswordHash { get; set; } = "";
+}
+```
+
+| Attribute | Label | Information type (default) | Rank (default) |
+|---|---|---|---|
+| `[Pii]` | Confidential - GDPR | Personal Data | Medium |
+| `[Financial]` | Confidential | Financial | High |
+| `[Health]` | Highly Confidential - GDPR | Health | High |
+| `[Credentials]` | Highly Confidential | Credentials | Critical |
+
+The information type and the rank can be overridden. A property can have only one classification attribute;
+two of them, such as `[Pii, Financial]`, throw `DataClassificationException`.
+
+## Complex types
+
+Columns of EF Core complex types, including nested ones, are classified like any other column, with an
+attribute on the property of the complex type or with the Fluent API:
+
+```csharp
+using EFCore.DataClassification.Extensions;
+using EFCore.DataClassification.Models;
+
+modelBuilder.Entity<Customer>().ComplexProperty(c => c.Address, address =>
+    address.Property(a => a.Street)
+        .HasDataClassification("Confidential - GDPR", "Contact Info", SensitivityRank.Medium));
+```
+
+A complex, owned or entity type that is mapped to JSON has one column for the whole document, so a
+classification of one of its properties cannot be applied to a column. Nothing is written for it, and the
+search below reports it.
+
+## Finding unclassified columns
+
+A one-line unit test keeps columns that look sensitive from being added without a decision:
+
+```csharp
+using EFCore.DataClassification.Extensions;
+
+context.Model.EnsureSensitiveColumnsClassified();
+```
+
+It needs the model only, no database, and throws `DataClassificationException` listing every column whose
+column or property name looks sensitive (email, phone, IBAN, national ID, passport, birth date, address,
+salary, credit card, password, person name; English, Dutch and Turkish) and that has no classification, and
+every classified property without a column. `FindUnclassifiedSensitiveColumns()` returns the same as a list.
+Nothing is checked or logged unless you call one of them.
+
+The search is a heuristic: it helps, but it does not prove that nothing sensitive is left. Say why a column
+is not sensitive, or adjust the rules:
+
+```csharp
+using EFCore.DataClassification.Extensions;
+using EFCore.DataClassification.Models;
+
+modelBuilder.Entity<Shop>()
+    .Property(s => s.Address)
+    .IsNotSensitive("Public address of the shop");
+// or on the property: [NotSensitive("Public address of the shop")]
+
+var options = new UnclassifiedColumnOptions { Ignore = property => property.DeclaringType.ClrType == typeof(AuditLog) }
+    .AddRule("Health", "BloodType", "Diagnosis");
+options.RemoveRule("PersonName");
+
+context.Model.EnsureSensitiveColumnsClassified(options);
+```
+
+A rank of `None` counts as classified when there is a label or information type.
+
+## Drift detection
+
+A database can differ from the model: a script that was not run, or a change made by hand. These calls
+compare the two, separately for native classification and extended properties, and never write:
+
+```csharp
+using EFCore.DataClassification.Extensions;
+
+var report = await context.Database.GetDataClassificationDriftAsync();
+if (report.HasDrift)
+    Console.WriteLine(report);
+
+// Or throw DataClassificationException on any difference, for example after a deployment:
+await context.Database.EnsureNoDataClassificationDriftAsync();
+```
+
+- `Missing`, `Changed` and `Unexpected` classifications, and tables or columns of the model that do not exist.
+- Unexpected classifications are reported for tables of the model; `GetDataClassificationDriftAsync(includeTablesOutsideModel: true)`
+  reports them for all tables.
+- On SQL Server 2017 only extended properties are compared, and `NativeClassificationSupported` is `false`.
+- The database user needs `VIEW DEFINITION` and, where native classification exists,
+  `VIEW ANY SENSITIVITY CLASSIFICATION` on the database. Without them an exception is thrown, because SQL Server
+  would hide metadata.
+
+`context.Database.GetDataClassificationsAsync()` reads the classified columns of the database.
+
+## Reporting endpoints
+
+The `EFCore.DataClassification.Reporting` package adds ASP.NET Core endpoints:
+
+```csharp
+app.MapDataClassificationReports<AppDbContext>("/api/data-classifications", "ClassificationMetadata");
+```
+
+| GET | Returns |
+|---|---|
+| `/api/data-classifications` | Classified columns as JSON |
+| `/api/data-classifications/csv` | The same as CSV (UTF-8 with byte order mark, spreadsheet formulas defused) |
+| `/api/data-classifications/summary` | Numbers per rank and information type |
+| `/api/data-classifications/drift` | The drift report |
+
+The endpoints describe where sensitive data is stored, so they require authorization: the named policy, or
+the default policy when none is given. Opening them is an explicit choice:
+
+```csharp
+app.MapDataClassificationReports<AppDbContext>().AllowAnonymous();
+```
 
 ## How It Works
 
@@ -135,7 +275,7 @@ Use version 1.x for .NET 8 and Entity Framework Core 8. See the
 - ✅ **Migration-Aware** - Syncs with schema changes automatically
 - ✅ **Version Compatibility** - Auto-detects SQL Server version
 - ✅ **Validation** - Built-in validation with clear error messages
-- ✅ **Zero Configuration** - Works out of the box
+- ✅ **Drift Detection** - Compares the model with the database
 
 ## Migration Operations
 
@@ -158,6 +298,7 @@ Invalid configuration throws `DataClassificationException` with clear messages:
 ## Projects
 
 - **`EFCore.DataClassification`** - Core library
+- **`EFCore.DataClassification.Reporting`** - ASP.NET Core reporting endpoints
 - **`EFCore.DataClassification.Tests`** - Unit tests (no database needed)
 - **`EFCore.DataClassification.IntegrationTests`** - Tests against SQL Server in Docker
 - **`EFCore.DataClassification.WebApi`** - Example Web API with sample entities
@@ -167,10 +308,10 @@ Invalid configuration throws `DataClassificationException` with clear messages:
 The `EFCore.DataClassification.WebApi` project demonstrates:
 - Configuration in `Program.cs` and `AppDbContext`
 - Classified entities (`User`, `Admin`) and an unclassified one (`Game`)
-- API endpoints for querying classification metadata
+- The reporting endpoints under `/api/data-classifications`, and `/api/data-classifications/unclassified`
 - Global exception handling
 
-The metadata endpoints describe where sensitive data is stored. In Development they are open. Elsewhere they
+These endpoints describe where sensitive data is stored. In Development they are open. Elsewhere they
 require an authenticated user, and the example issues no tokens: plug in your own authentication.
 
 Run the example:
@@ -190,6 +331,7 @@ Test suite includes:
 - SQL generator tests
 - Migration model differ tests (ordering, edge cases)
 - T-SQL syntax checks of the generated commands
+- Complex types, unclassified column search, drift comparison and reporting endpoints
 - Integration tests against SQL Server
 
 The SQL Server tests need Docker and are skipped without it. Set `REQUIRE_SQLSERVER_TESTS=true` to make

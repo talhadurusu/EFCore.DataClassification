@@ -2,9 +2,26 @@
 
 ## 2.0.0
 
+### Added
+
+- Classification of complex type columns, including nested ones, by attribute, by `UseDataClassification()` and
+  with `HasDataClassification` on complex type properties. Earlier versions ignored these silently, so the next
+  migration can contain classification operations for them.
+- Ready-made attributes `[Pii]`, `[Financial]`, `[Health]` and `[Credentials]`.
+- `FindUnclassifiedSensitiveColumns` and `EnsureSensitiveColumnsClassified` on the model, with
+  `[NotSensitive("reason")]` and `IsNotSensitive("reason")` as opt-out.
+- Drift detection: `GetDataClassificationDriftAsync` and `EnsureNoDataClassificationDriftAsync`, and
+  `GetDataClassificationsAsync` to read the classification of a database.
+- New package `EFCore.DataClassification.Reporting` with endpoints for JSON, CSV, summary and drift.
+- The example Web API uses these endpoints. They replace its own controller: the routes moved from
+  `/api/DataClassification/...` to `/api/data-classifications`, the by-rank, by-table, by-information-type,
+  JSON download and extended-properties routes are gone, and the CSV is comma separated.
+
 ### Breaking changes
 
 - Requires .NET 10 and Entity Framework Core 10. Projects on .NET 8 / EF Core 8 stay on 1.x.
+- Two different classification attributes on one property throw `DataClassificationException` (before:
+  `AmbiguousMatchException`).
 - The Fluent API now always wins over the `[DataClassification]` attribute, whatever the order of the calls.
   If a property is classified with the Fluent API, no part of its attribute is used.
 - Attributes are applied automatically when `UseDataClassificationSqlServer()` is used, including entities that
