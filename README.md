@@ -250,6 +250,7 @@ The library automatically handles:
 - **SQL Server 2017+**
   - SQL Server 2019 & Azure SQL: Full support (Native Classification + Extended Properties)
   - SQL Server 2017: Extended Properties only (classification commands safely skipped)
+  - Computed columns: Extended Properties only, because SQL Server does not support native classification of them
 - **Entity Framework Core 10** (`Microsoft.EntityFrameworkCore.SqlServer` 10.0.x)
 
 Use version 1.x for .NET 8 and Entity Framework Core 8. See the

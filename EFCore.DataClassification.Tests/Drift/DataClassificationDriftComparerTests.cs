@@ -70,6 +70,17 @@ public class DataClassificationDriftComparerTests {
     }
 
     [Fact]
+    public void ComputedColumn_IsComparedByExtendedPropertiesOnly() {
+        var columns = new List<DatabaseColumn> { new("dbo", "Users", "Id"), new("dbo", "Users", "Email", IsComputed: true) };
+
+        var written = Compare(Model, Database(columns, Classified("dbo", "Users", "Email", null, Expected)));
+        var missing = Compare(Model, Database(columns, new()));
+
+        Assert.Empty(written.Items);
+        Assert.Equal(new[] { "Missing ExtendedProperties dbo.Users.Email" }, missing.Items.Select(Short));
+    }
+
+    [Fact]
     public void ToString_ShowsExpectedAndActualOfAChangedField() {
         var report = Compare(Model, Database(
             Columns("dbo", "Users", "Id", "Email"),

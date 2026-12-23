@@ -40,6 +40,11 @@ namespace EFCore.DataClassification.Infrastructure {
                 .GroupBy(c => Key(c.Schema, c.Table), comparer)
                 .ToDictionary(g => g.Key, g => g.Select(c => c.Column).ToHashSet(comparer), comparer);
 
+            var computed = database.Columns
+                .Where(c => c.IsComputed)
+                .Select(c => Key(c.Schema, c.Table, c.Column))
+                .ToHashSet(comparer);
+
             var actual = database.Classifications
                 .ToDictionary(c => Key(c.Schema, c.Table, c.Column), comparer);
 
@@ -85,6 +90,10 @@ namespace EFCore.DataClassification.Infrastructure {
 
             foreach (var source in sources) {
                 foreach (var (key, expected) in expectedColumns) {
+                    // SQL Server has no native classification for computed columns, so none was written.
+                    if (source == DataClassificationSource.Native && computed.Contains(key))
+                        continue;
+
                     var found = actual.GetValueOrDefault(key);
                     var values = found is null ? null : Values(found, source);
                     var parts = key.Split('\0');

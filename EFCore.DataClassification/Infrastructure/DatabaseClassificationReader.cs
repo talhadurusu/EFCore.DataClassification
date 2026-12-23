@@ -21,7 +21,7 @@ namespace EFCore.DataClassification.Infrastructure {
 
         internal const string ColumnsSql =
             """
-            SELECT SCHEMA_NAME(t.schema_id), t.name, c.name
+            SELECT SCHEMA_NAME(t.schema_id), t.name, c.name, c.is_computed
             FROM sys.tables t
             JOIN sys.columns c ON c.object_id = t.object_id;
             """;
@@ -73,7 +73,7 @@ namespace EFCore.DataClassification.Infrastructure {
                 EnsurePermissions(server.Native, server.ViewDefinition, server.ViewClassification);
 
                 var columns = await QueryAsync(database, ColumnsSql,
-                    r => new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2)), cancellationToken);
+                    r => new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3)), cancellationToken);
 
                 var extended = await QueryAsync(database, ExtendedPropertiesSql, r => (
                     Column: new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2)),

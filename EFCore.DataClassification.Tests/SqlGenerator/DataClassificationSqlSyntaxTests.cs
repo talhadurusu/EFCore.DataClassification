@@ -80,6 +80,19 @@ public class DataClassificationSqlSyntaxTests {
         Assert.Contains("@level0name = N'sales'", sql);
     }
 
+    [Theory]
+    [InlineData("sales", "OBJECT_ID(N'[sales].[Users]')")]
+    [InlineData(null, "OBJECT_ID(@__dc_object")]
+    public void Create_SkipsNativeClassificationOfComputedColumns(string? schema, string objectId) {
+        var sql = Generate(Create(schema, "Users", "E'mail", "a", "b", "Low"));
+
+        var guard = Assert.Single(sql.Split('\n'), line => line.Contains("SERVERPROPERTY('EngineEdition')"));
+        Assert.Matches(@"^IF \(.+ OR .+\) AND ISNULL\(COLUMNPROPERTY\(", guard.Trim());
+        Assert.Contains(objectId, guard);
+        Assert.EndsWith("N'E''mail', 'IsComputed'), 0) = 0", guard.Trim());
+        TSqlScript.AssertValid(sql);
+    }
+
     [Fact]
     public void Remove_DelimitsTheObjectName() {
         var sql = Generate(new RemoveDataClassificationOperation { Schema = "dbo", Table = "My.Table]", Column = "Email" });

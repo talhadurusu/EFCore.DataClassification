@@ -325,12 +325,12 @@ namespace EFCore.DataClassification.Infrastructure {
         /// <summary>
         /// Runs dynamic SQL, only on engines that know sensitivity classification.
         /// </summary>
-        private void AppendSensitivityStatement(MigrationCommandListBuilder builder, string statementExpression, string parameters) {
+        private void AppendSensitivityStatement(MigrationCommandListBuilder builder, string statementExpression, string parameters, string condition = "") {
             var variable = Uniquify("@__dc_stmt");
 
             builder.AppendLine(
                 $"""
-                IF {DataClassificationColumns.SupportsSensitivityClassificationCondition}
+                IF ({DataClassificationColumns.SupportsSensitivityClassificationCondition}){condition}
                 BEGIN
                     DECLARE {variable} nvarchar(max) = {statementExpression};
                     EXEC sys.sp_executesql {variable}{parameters};
@@ -388,7 +388,13 @@ namespace EFCore.DataClassification.Infrastructure {
                 target, "ADD SENSITIVITY CLASSIFICATION TO", tableName, columnName,
                 $" WITH ({string.Join(", ", parts)});");
 
-            AppendSensitivityStatement(builder, statement, "");
+            // SQL Server rejects sensitivity classification of computed columns; they keep the extended properties.
+            // A column that does not exist still fails, instead of being skipped.
+            var notComputed =
+                $" AND ISNULL(COLUMNPROPERTY(OBJECT_ID({target.ObjectExpression}), " +
+                $"{stringMapping.GenerateSqlLiteral(columnName)}, 'IsComputed'), 0) = 0";
+
+            AppendSensitivityStatement(builder, statement, "", notComputed);
         }
 
 

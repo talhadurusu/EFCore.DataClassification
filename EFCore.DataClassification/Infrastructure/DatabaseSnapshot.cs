@@ -4,7 +4,8 @@ namespace EFCore.DataClassification.Infrastructure {
     /// <summary>
     /// A column of a user table.
     /// </summary>
-    internal sealed record DatabaseColumn(string Schema, string Table, string Column);
+    /// <param name="IsComputed">Computed columns cannot have native classification.</param>
+    internal sealed record DatabaseColumn(string Schema, string Table, string Column, bool IsComputed = false);
 
     /// <summary>
     /// What the drift detection and the reports know about a database.

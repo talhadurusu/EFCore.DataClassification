@@ -105,15 +105,39 @@ public class SensitivityClassificationTests {
     }
 
     [SkippableFact]
-    public async Task RebuiltComputedColumn_KeepsClassification() {
+    public async Task RebuiltComputedColumn_KeepsExtendedProperties_AndHasNoNativeClassification() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Computed("[Name]"));
 
         await MigrationRunner.ApplyAsync(db, Computed("[Name]"), Computed("[Name] + N'!'"));
 
+        // SQL Server does not support native classification of computed columns.
+        Assert.Empty(await Sql.ClassificationsAsync(db));
+        Assert.Equal(Properties("dbo", "Users", "Display", "PII", "Name", "High"), await Sql.ExtendedPropertiesAsync(db));
+
+        await using var context = MigrationRunner.CreateContext(db, Computed("[Name] + N'!'"));
+        Assert.Empty((await context.Database.GetDataClassificationDriftAsync()).Items);
+    }
+
+    [SkippableFact]
+    public async Task ComputedColumn_ThatBecomesRegular_GetsNativeClassification_AndLosesItAgain() {
+        var db = await _server.CreateDatabaseAsync();
+        var computed = Computed("[Name]");
+        Action<ModelBuilder> regular = mb => mb.Entity<Person>(b => {
+            b.ToTable("Users");
+            b.Property<string>("Display").HasDataClassification("PII", "Name", SensitivityRank.High);
+        });
+        await MigrationRunner.ApplyAsync(db, null, computed);
+
+        await MigrationRunner.ApplyAsync(db, computed, regular);
+
         Assert.Equal(
             new[] { new Classification("dbo", "Users", "Display", "PII", "Name", "HIGH") },
             await Sql.ClassificationsAsync(db));
+
+        await MigrationRunner.ApplyAsync(db, regular, computed);
+
+        Assert.Empty(await Sql.ClassificationsAsync(db));
         Assert.Equal(Properties("dbo", "Users", "Display", "PII", "Name", "High"), await Sql.ExtendedPropertiesAsync(db));
     }
 

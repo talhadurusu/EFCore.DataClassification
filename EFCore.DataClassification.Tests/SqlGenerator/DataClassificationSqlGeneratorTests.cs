@@ -70,8 +70,8 @@ public class DataClassificationSqlGeneratorTests {
     }
 
     private const string NativeClassificationGuard =
-        "IF TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15 " +
-        "OR TRY_CONVERT(int, SERVERPROPERTY('EngineEdition')) IN (5, 8)";
+        "IF (TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15 " +
+        "OR TRY_CONVERT(int, SERVERPROPERTY('EngineEdition')) IN (5, 8))";
 
     [Fact]
     public void Generate_CreateDataClassificationOperation_GuardIncludesAzureSqlEngines() {
