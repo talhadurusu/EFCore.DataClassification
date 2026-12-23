@@ -370,6 +370,6 @@ public class UnclassifiedColumnTests {
     }
 
     private class Secret {
-        [Credentials] public string Value { get; set; } = "";
+        [DataClassification("Secret", "Login", SensitivityRank.Critical)] public string Value { get; set; } = "";
     }
 }

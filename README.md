@@ -103,42 +103,29 @@ A table without an explicit schema is looked up when the migration runs, the way
 unqualified names: first in the default schema of the database user, then in `dbo`. For a table in any other
 schema, configure it with `ToTable("Users", "sales")` or `HasDefaultSchema`.
 
-## Ready-made attributes
+## Your own labels
+
+The library defines no labels: which labels, information types and ranks exist is the policy of your
+organization. To keep them in one place, derive an attribute from `[DataClassification]`:
 
 ```csharp
 using EFCore.DataClassification.Attributes;
 using EFCore.DataClassification.Models;
 
+public sealed class RestrictedAttribute(string informationType)
+    : DataClassificationAttribute("Acme Restricted", informationType, SensitivityRank.High);
+
 public class Employee
 {
     public int Id { get; set; }
 
-    [Pii]
-    public string Name { get; set; } = "";
-
-    [Pii("Date Of Birth", SensitivityRank.High)]
-    public DateOnly BirthDate { get; set; }
-
-    [Financial("Banking")]
-    public string Iban { get; set; } = "";
-
-    [Health]
-    public string? Allergies { get; set; }
-
-    [Credentials]
-    public string PasswordHash { get; set; } = "";
+    [Restricted("National ID")]
+    public string NationalId { get; set; } = "";
 }
 ```
 
-| Attribute | Label | Information type (default) | Rank (default) |
-|---|---|---|---|
-| `[Pii]` | Confidential - GDPR | Personal Data | Medium |
-| `[Financial]` | Confidential | Financial | High |
-| `[Health]` | Highly Confidential - GDPR | Health | High |
-| `[Credentials]` | Highly Confidential | Credentials | Critical |
-
-The information type and the rank can be overridden. A property can have only one classification attribute;
-two of them, such as `[Pii, Financial]`, throw `DataClassificationException`.
+It works everywhere `[DataClassification]` does. A property can have only one classification attribute; two of
+them throw `DataClassificationException`.
 
 ## Complex types
 

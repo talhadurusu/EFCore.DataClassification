@@ -3,6 +3,9 @@ using System;
 
 namespace EFCore.DataClassification.Attributes {
 
+    /// <summary>
+    /// Classifies the column of a property. Derive from it to define the labels of an organization in one place.
+    /// </summary>
     [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
     public class DataClassificationAttribute : Attribute {
         public string Label { get; }            

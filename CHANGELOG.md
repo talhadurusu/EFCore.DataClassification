@@ -7,7 +7,7 @@
 - Classification of complex type columns, including nested ones, by attribute, by `UseDataClassification()` and
   with `HasDataClassification` on complex type properties. Earlier versions ignored these silently, so the next
   migration can contain classification operations for them.
-- Ready-made attributes `[Pii]`, `[Financial]`, `[Health]` and `[Credentials]`.
+- Documented how to derive attributes from `[DataClassification]` for the labels of an organization.
 - `FindUnclassifiedSensitiveColumns` and `EnsureSensitiveColumnsClassified` on the model, with
   `[NotSensitive("reason")]` and `IsNotSensitive("reason")` as opt-out.
 - Drift detection: `GetDataClassificationDriftAsync` and `EnsureNoDataClassificationDriftAsync`, and

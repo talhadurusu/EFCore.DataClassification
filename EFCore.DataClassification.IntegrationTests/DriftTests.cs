@@ -208,11 +208,13 @@ public class DriftTests {
 
     private class Customer {
         public int Id { get; set; }
-        [Pii] public string Email { get; set; } = "";
+        [DataClassification("Confidential - GDPR", "Personal Data", SensitivityRank.Medium)]
+        public string Email { get; set; } = "";
         public Address Home { get; set; } = new();
     }
 
     private class Address {
-        [Pii("Contact Info")] public string Street { get; set; } = "";
+        [DataClassification("Confidential - GDPR", "Contact Info", SensitivityRank.Medium)]
+        public string Street { get; set; } = "";
     }
 }
