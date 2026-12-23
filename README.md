@@ -280,8 +280,8 @@ These operations are automatically ordered correctly:
   file. After a classification has changed, `sp_rename` in the same transaction can block until it times out.
 
 SQL Server has the same problem when a classified column or table is dropped and something else is renamed in
-the same transaction. The order of your own operations is not changed, so put the rename in a separate migration
-that runs first.
+the same transaction. The order of your own operations is not changed. Instead, `dotnet ef migrations add` prints a
+warning for such a migration. Split it into two: first the rename, then the drop.
 
 ## Error Handling
 

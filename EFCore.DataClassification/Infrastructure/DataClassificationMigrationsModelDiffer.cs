@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using EFCore.DataClassification.Annotations;
 using EFCore.DataClassification.Operations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Internal;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update.Internal;
+using Microsoft.Extensions.Logging;
 using static EFCore.DataClassification.Infrastructure.DataClassificationColumns;
 
 #pragma warning disable EF1001
@@ -19,6 +22,8 @@ namespace EFCore.DataClassification.Infrastructure {
     /// based on model annotations found on mapped properties.
     /// </summary>
     public sealed class DataClassificationMigrationsModelDiffer : MigrationsModelDiffer {
+        private readonly ILogger _logger;
+
         #region Constructor
 
         public DataClassificationMigrationsModelDiffer(
@@ -26,18 +31,28 @@ namespace EFCore.DataClassification.Infrastructure {
             IMigrationsAnnotationProvider migrationsAnnotationProvider,
             IRelationalAnnotationProvider relationalAnnotationProvider,
             IRowIdentityMapFactory rowIdentityMapFactory,
-            CommandBatchPreparerDependencies commandBatchPreparerDependencies)
+            CommandBatchPreparerDependencies commandBatchPreparerDependencies,
+            IDiagnosticsLogger<DbLoggerCategory.Migrations> logger)
             : base(
                 typeMappingSource,
                 migrationsAnnotationProvider,
                 relationalAnnotationProvider,
                 rowIdentityMapFactory,
                 commandBatchPreparerDependencies) {
+            _logger = logger.Logger;
         }
 
         #endregion
 
         #region Overrides
+
+        public override IReadOnlyList<MigrationOperation> GetDifferences(IRelationalModel? source, IRelationalModel? target) {
+            var operations = base.GetDifferences(source, target);
+
+            WarnAboutRenameAfterDrop(source, operations);
+
+            return operations;
+        }
 
         protected override IEnumerable<MigrationOperation> Add(ITable target, DiffContext diffContext) {
             var ops = base.Add(target, diffContext).ToList();
@@ -223,6 +238,51 @@ namespace EFCore.DataClassification.Infrastructure {
         #endregion
 
         #region Helpers
+
+        /// <summary>
+        /// Dropping a classified column changes its classification, on which a later sp_rename can block. Classification
+        /// operations are moved behind renames when SQL is generated, but the drops of the user keep their place.
+        /// </summary>
+        private void WarnAboutRenameAfterDrop(IRelationalModel? source, IReadOnlyList<MigrationOperation> operations) {
+            string? dropped = null;
+
+            foreach (var operation in operations) {
+                dropped ??= operation switch {
+                    DropTableOperation drop when source?.FindTable(drop.Name, drop.Schema) is { } table
+                        && table.Columns.Any(HasNativeClassification) => $"table '{table.SchemaQualifiedName}'",
+                    DropColumnOperation drop when source?.FindTable(drop.Table, drop.Schema) is { } table
+                        && table.FindColumn(drop.Name) is { } column && HasNativeClassification(column)
+                        => $"column '{table.SchemaQualifiedName}.{column.Name}'",
+                    _ => null
+                };
+
+                var renamed = operation switch {
+                    RenameTableOperation rename => $"table '{rename.Name}'",
+                    RenameColumnOperation rename => $"column '{rename.Table}.{rename.Name}'",
+                    RenameIndexOperation rename => $"index '{rename.Name}'",
+                    RenameSequenceOperation rename => $"sequence '{rename.Name}'",
+                    _ => null
+                };
+
+                if (dropped is null || renamed is null)
+                    continue;
+
+                _logger.LogWarning(
+                    "The classified {Dropped} is dropped and the {Renamed} is renamed in the same migration. SQL Server " +
+                    "can block on this until the command times out. Split it into two migrations: first the rename, " +
+                    "then the drop. If the migration adds the {Dropped}, this only concerns reverting it.",
+                    dropped, renamed, dropped);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Computed columns only have extended properties, which do not block.
+        /// </summary>
+        private static bool HasNativeClassification(IColumn column)
+            => column.ComputedColumnSql is null
+               && GetMappedProperty(column) is { } property
+               && HasClassification(property);
 
         private static void AddCreateOperationIfNeeded(List<MigrationOperation> ops, IColumn column) {
             var prop = GetMappedProperty(column);

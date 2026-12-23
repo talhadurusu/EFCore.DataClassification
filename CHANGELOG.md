@@ -12,6 +12,8 @@
   `[NotSensitive("reason")]` and `IsNotSensitive("reason")` as opt-out.
 - Drift detection: `GetDataClassificationDriftAsync` and `EnsureNoDataClassificationDriftAsync`, and
   `GetDataClassificationsAsync` to read the classification of a database.
+- A warning when a migration drops a classified column or table and also renames something, which can block on
+  SQL Server.
 - New package `EFCore.DataClassification.Reporting` with endpoints for JSON, CSV, summary and drift.
 - The example Web API uses these endpoints. They replace its own controller: the routes moved from
   `/api/DataClassification/...` to `/api/data-classifications`, the by-rank, by-table, by-information-type,
