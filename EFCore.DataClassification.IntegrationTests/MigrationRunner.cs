@@ -30,7 +30,7 @@ internal static class MigrationRunner {
     }
 
     private static IReadOnlyList<MigrationCommand> Generate(
-        ModelContext context, string connectionString, Action<ModelBuilder>? source) {
+        DbContext context, string connectionString, Action<ModelBuilder>? source) {
         using var sourceContext = source is null ? null : CreateContext(connectionString, source);
 
         var targetModel = context.GetService<IDesignTimeModel>().Model;
@@ -41,7 +41,10 @@ internal static class MigrationRunner {
         return context.GetService<IMigrationsSqlGenerator>().Generate(operations, targetModel);
     }
 
-    private static ModelContext CreateContext(string connectionString, Action<ModelBuilder> configure) {
+    /// <summary>
+    /// A context of the given model, as an application would have it.
+    /// </summary>
+    public static DbContext CreateContext(string connectionString, Action<ModelBuilder> configure) {
         var builder = new DbContextOptionsBuilder<ModelContext>();
         builder
             .UseSqlServer(connectionString)

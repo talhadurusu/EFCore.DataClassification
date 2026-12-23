@@ -33,7 +33,9 @@ jobs:
           REQUIRE_SQLSERVER_TESTS: 'true'
 
       - name: Pack
-        run: dotnet pack EFCore.DataClassification -c Release --no-build -o artifacts
+        run: |
+          dotnet pack EFCore.DataClassification -c Release --no-build -o artifacts
+          dotnet pack EFCore.DataClassification.Reporting -c Release --no-build -o artifacts
 
       - uses: actions/upload-artifact@v4
         with:

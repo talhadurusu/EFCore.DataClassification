@@ -14,6 +14,11 @@ namespace EFCore.DataClassification.Annotations {
         
         public const string Rank = AnnotationPrefix + "Rank";
 
+        /// <summary>
+        /// Holds the reason why a column is deliberately left unclassified.
+        /// </summary>
+        public const string NotSensitive = AnnotationPrefix + "NotSensitive";
+
 
         public const int MaxLabelLength = 128;
         

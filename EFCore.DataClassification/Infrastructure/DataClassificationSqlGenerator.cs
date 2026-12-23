@@ -16,15 +16,6 @@ namespace EFCore.DataClassification.Infrastructure {
     public sealed class DataClassificationSqlGenerator : SqlServerMigrationsSqlGenerator {
 
         /// <summary>
-        /// Engines with native sensitivity classification: SQL Server 2019+ (version 15+),
-        /// Azure SQL Database (engine edition 5) and Azure SQL Managed Instance (engine edition 8).
-        /// Azure reports product version 12, so the version check alone would skip it.
-        /// </summary>
-        private const string SupportsSensitivityClassificationCondition =
-            "TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) >= 15 " +
-            "OR TRY_CONVERT(int, SERVERPROPERTY('EngineEdition')) IN (5, 8)";
-
-        /// <summary>
         /// Keeps variable names unique: a script can put several operations into one batch.
         /// </summary>
         private int _variableCounter;
@@ -339,7 +330,7 @@ namespace EFCore.DataClassification.Infrastructure {
 
             builder.AppendLine(
                 $"""
-                IF {SupportsSensitivityClassificationCondition}
+                IF {DataClassificationColumns.SupportsSensitivityClassificationCondition}
                 BEGIN
                     DECLARE {variable} nvarchar(max) = {statementExpression};
                     EXEC sys.sp_executesql {variable}{parameters};

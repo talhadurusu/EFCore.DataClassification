@@ -14,7 +14,7 @@ namespace EFCore.DataClassification.Infrastructure {
         /// Validates the values configured for a property while the model is built.
         /// </summary>
         public static void Validate(IReadOnlyProperty property, string? label, string? informationType, SensitivityRank rank) {
-            var targetName = $"{property.DeclaringType.DisplayName()}.{property.Name}";
+            var targetName = DataClassificationColumns.GetDisplayName(property);
             var error = GetControlCharacterError(targetName, "Label", label)
                         ?? GetControlCharacterError(targetName, "InformationType", informationType)
                         ?? GetLengthError(targetName, "Label", label?.Trim(), DataClassificationConstants.MaxLabelLength)
@@ -27,6 +27,20 @@ namespace EFCore.DataClassification.Infrastructure {
 
             if (error is null)
                 return;
+
+            throw property is IProperty modelProperty
+                ? new DataClassificationException(modelProperty, error)
+                : new DataClassificationException(error);
+        }
+
+        /// <summary>
+        /// An opt-out must say why the column holds nothing sensitive.
+        /// </summary>
+        public static void ValidateNotSensitiveReason(IReadOnlyProperty property, string? reason) {
+            if (!string.IsNullOrWhiteSpace(reason))
+                return;
+
+            var error = $"A reason is required to mark '{DataClassificationColumns.GetDisplayName(property)}' as not sensitive.";
 
             throw property is IProperty modelProperty
                 ? new DataClassificationException(modelProperty, error)

@@ -1,4 +1,5 @@
 ﻿using Microsoft.SqlServer.TransactSql.ScriptDom;
+using ScriptDomScript = Microsoft.SqlServer.TransactSql.ScriptDom.TSqlScript;
 
 namespace EFCore.DataClassification.Tests.SqlGenerator;
 
@@ -28,6 +29,16 @@ internal static class TSqlScript {
         Parse(sql).Accept(visitor);
 
         Assert.Equal(visitor.Variables.Distinct(StringComparer.OrdinalIgnoreCase), visitor.Variables);
+    }
+
+    /// <summary>
+    /// Fails unless the script is valid and consists of one SELECT statement that creates no table.
+    /// </summary>
+    public static void AssertSingleSelect(string sql) {
+        var script = Assert.IsType<ScriptDomScript>(Parse(sql));
+        var statement = Assert.Single(script.Batches.SelectMany(b => b.Statements));
+
+        Assert.Null(Assert.IsType<SelectStatement>(statement).Into);
     }
 
     private static TSqlFragment Parse(string sql) {

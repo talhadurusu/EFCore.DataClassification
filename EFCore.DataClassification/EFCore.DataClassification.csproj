@@ -31,6 +31,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="EFCore.DataClassification.Tests" />
+  </ItemGroup>
+
   <!-- Include README.md in the package -->
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
