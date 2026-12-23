@@ -133,14 +133,61 @@ public class DriftTests {
     public async Task Drift_ReadsInsideTheCurrentTransaction() {
         var db = await MigratedAsync("SELECT 1;");
         await using var context = MigrationRunner.CreateContext(db, Model);
+        await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
+        await Sql.ClearPlanCacheAsync(db);
+
+        var report = await context.Database.GetDataClassificationDriftAsync();
+
+        Assert.Equal(new[] { "Missing Customers.Email" }, report.Items.Select(Short));
+    }
+
+    [SkippableFact]
+    public async Task Drift_LeavesTheTransactionAndTheSessionAsTheyWere() {
+        var db = await MigratedAsync("SELECT 1;");
+        await using var context = MigrationRunner.CreateContext(db, Model);
+        await context.Database.OpenConnectionAsync();
+        await context.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 12345; SET XACT_ABORT ON;");
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
+        await Sql.ClearPlanCacheAsync(db);
+
+        await context.Database.GetDataClassificationDriftAsync();
+
+        Assert.Equal(
+            12345, (await context.Database.SqlQueryRaw<int>("SELECT @@LOCK_TIMEOUT AS Value").ToListAsync()).Single());
+        Assert.Equal(
+            16384, (await context.Database.SqlQueryRaw<int>("SELECT @@OPTIONS & 16384 AS Value").ToListAsync()).Single());
+        await transaction.CommitAsync();
+        Assert.Equal(new[] { "Home_Street" }, (await Sql.ClassificationsAsync(db)).Select(c => c.Column));
+    }
+
+    [SkippableFact]
+    public async Task Drift_InATransaction_WaitsForTheChangeOfAnotherConnection() {
+        var db = await MigratedAsync("SELECT 1;");
+        await using var context = MigrationRunner.CreateContext(db, Model);
+        await context.Database.OpenConnectionAsync();
+        await context.Database.ExecuteSqlRawAsync("SET XACT_ABORT ON;");
         await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlRawAsync("INSERT dbo.Customers (Email, Home_Street) VALUES (N'a', N'b');");
 
-        var report = await context.Database.GetDataClassificationDriftAsync();
-        await transaction.CommitAsync();
+        // The change is on another table: the insert holds a lock on Customers.
+        await using var other = MigrationRunner.CreateContext(db, Model);
+        await other.Database.ExecuteSqlRawAsync("CREATE TABLE dbo.Legacy (Secret int);");
+        await other.Database.ExecuteSqlRawAsync(
+            "ADD SENSITIVITY CLASSIFICATION TO dbo.Legacy.Secret WITH (LABEL = 'x');");
+        await using var otherTransaction = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Legacy.Secret;");
 
-        Assert.Equal(new[] { "Missing Customers.Email" }, report.Items.Select(Short));
+        var reading = context.Database.GetDataClassificationDriftAsync(includeTablesOutsideModel: true);
+        await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.False(reading.IsCompleted, "The reader did not wait for the other connection.");
+        await otherTransaction.CommitAsync();
+
+        Assert.Empty((await reading).Items);
+        await transaction.CommitAsync();
+        Assert.Equal(
+            1, (await context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM dbo.Customers").ToListAsync()).Single());
     }
 
     [SkippableFact]

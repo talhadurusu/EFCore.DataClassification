@@ -21,6 +21,12 @@ internal static class Sql {
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>
+    /// Makes SQL Server compile every query again. Compiling can block where running a cached plan does not.
+    /// </summary>
+    public static Task ClearPlanCacheAsync(string connectionString)
+        => ExecuteAsync(connectionString, "DBCC FREEPROCCACHE WITH NO_INFOMSGS;");
+
     public static Task<List<Classification>> ClassificationsAsync(string connectionString)
         => QueryAsync(connectionString,
             """

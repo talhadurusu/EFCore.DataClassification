@@ -11,10 +11,7 @@ namespace EFCore.DataClassification.Extensions {
         /// <summary>
         /// Reads the classified columns of all tables of a SQL Server database. Nothing is written.
         /// </summary>
-        /// <remarks>
-        /// The database user needs VIEW DEFINITION and VIEW ANY SENSITIVITY CLASSIFICATION. Do not call it in a
-        /// transaction that has changed a classification: SQL Server can block on that change until the command times out.
-        /// </remarks>
+        /// <remarks>The database user needs VIEW DEFINITION and VIEW ANY SENSITIVITY CLASSIFICATION.</remarks>
         /// <exception cref="DataClassificationException">
         /// The provider is not SQL Server, or the user is missing a permission.
         /// </exception>
@@ -34,10 +31,7 @@ namespace EFCore.DataClassification.Extensions {
         /// <summary>
         /// Compares the classification of the model with that of the database. Nothing is written.
         /// </summary>
-        /// <remarks>
-        /// The database user needs VIEW DEFINITION and VIEW ANY SENSITIVITY CLASSIFICATION. Do not call it in a
-        /// transaction that has changed a classification: SQL Server can block on that change until the command times out.
-        /// </remarks>
+        /// <remarks>The database user needs VIEW DEFINITION and VIEW ANY SENSITIVITY CLASSIFICATION.</remarks>
         /// <param name="database">The database of a context that uses SQL Server.</param>
         /// <param name="includeTablesOutsideModel">
         /// Also report classifications of tables that are not in the model as unexpected.

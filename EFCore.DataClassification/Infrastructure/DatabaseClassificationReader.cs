@@ -2,6 +2,7 @@
 using EFCore.DataClassification.Annotations;
 using EFCore.DataClassification.Exceptions;
 using EFCore.DataClassification.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -12,18 +13,33 @@ namespace EFCore.DataClassification.Infrastructure {
     /// </summary>
     internal static class DatabaseClassificationReader {
 
+        private const int LockTimeoutError = 1222;
+
+        // The command has a parameter, so it runs in its own scope: SQL Server restores both settings afterwards.
+        // XACT_ABORT ON would roll back the transaction of the caller on a lock timeout.
+        internal const string ReadWithoutWaitingSql =
+            "SET XACT_ABORT OFF; SET LOCK_TIMEOUT 0; " + ReadSql;
+
+        internal const string ReadSql = "EXEC sys.sp_executesql @sql;";
+
+        // In a transaction that has changed a classification, newer versions of the optimizer do not skip statistics
+        // that they cannot create, but retry without end. Only sent to SQL Server 2019 and later: the hint is newer
+        // than the oldest supported version, and there is nothing to block on without native classification.
+        internal const string OptimizerHint = " OPTION (USE HINT('QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_110'))";
+
         internal const string ServerSql =
             "SELECT SCHEMA_NAME(), " +
             "CAST(CASE WHEN " + DataClassificationColumns.SupportsSensitivityClassificationCondition +
             " THEN 1 ELSE 0 END AS bit), " +
             "HAS_PERMS_BY_NAME(QUOTENAME(DB_NAME()), N'DATABASE', N'VIEW DEFINITION'), " +
-            "HAS_PERMS_BY_NAME(QUOTENAME(DB_NAME()), N'DATABASE', N'VIEW ANY SENSITIVITY CLASSIFICATION');";
+            "HAS_PERMS_BY_NAME(QUOTENAME(DB_NAME()), N'DATABASE', N'VIEW ANY SENSITIVITY CLASSIFICATION'), " +
+            "@@TRANCOUNT;";
 
         internal const string ColumnsSql =
             """
             SELECT SCHEMA_NAME(t.schema_id), t.name, c.name, c.is_computed
             FROM sys.tables t
-            JOIN sys.columns c ON c.object_id = t.object_id;
+            JOIN sys.columns c ON c.object_id = t.object_id
             """;
 
         internal const string ExtendedPropertiesSql =
@@ -33,7 +49,7 @@ namespace EFCore.DataClassification.Infrastructure {
             JOIN sys.tables t ON t.object_id = ep.major_id
             JOIN sys.columns c ON c.object_id = ep.major_id AND c.column_id = ep.minor_id
             WHERE ep.class = 1
-              AND ep.name IN (N'{DataClassificationConstants.Label}', N'{DataClassificationConstants.InformationType}', N'{DataClassificationConstants.Rank}');
+              AND ep.name IN (N'{DataClassificationConstants.Label}', N'{DataClassificationConstants.InformationType}', N'{DataClassificationConstants.Rank}')
             """;
 
         // Only sent to engines that have the view.
@@ -44,7 +60,7 @@ namespace EFCore.DataClassification.Infrastructure {
                    CAST(sc.rank_desc AS nvarchar(128))
             FROM sys.sensitivity_classifications sc
             JOIN sys.tables t ON t.object_id = sc.major_id
-            JOIN sys.columns c ON c.object_id = sc.major_id AND c.column_id = sc.minor_id;
+            JOIN sys.columns c ON c.object_id = sc.major_id AND c.column_id = sc.minor_id
             """;
 
         public static DbContext GetSqlServerContext(DatabaseFacade database) {
@@ -68,20 +84,24 @@ namespace EFCore.DataClassification.Infrastructure {
                     DefaultSchema: r.GetString(0),
                     Native: r.GetBoolean(1),
                     ViewDefinition: Permission(r, 2),
-                    ViewClassification: Permission(r, 3)), cancellationToken)).Single();
+                    ViewClassification: Permission(r, 3),
+                    InTransaction: r.GetInt32(4) > 0), cancellationToken)).Single();
 
                 EnsurePermissions(server.Native, server.ViewDefinition, server.ViewClassification);
 
-                var columns = await QueryAsync(database, ColumnsSql,
+                // Without native classification there is no change of it to block on.
+                var avoidBlocking = server.InTransaction && server.Native;
+
+                var columns = await QueryCatalogAsync(database, avoidBlocking, ColumnsSql,
                     r => new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3)), cancellationToken);
 
-                var extended = await QueryAsync(database, ExtendedPropertiesSql, r => (
+                var extended = await QueryCatalogAsync(database, avoidBlocking, ExtendedPropertiesSql, r => (
                     Column: new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2)),
                     Name: r.GetString(3),
                     Value: Text(r, 4)), cancellationToken);
 
                 var native = server.Native
-                    ? await QueryAsync(database, NativeSql, r => (
+                    ? await QueryCatalogAsync(database, avoidBlocking, NativeSql, r => (
                         Column: new DatabaseColumn(r.GetString(0), r.GetString(1), r.GetString(2)),
                         Values: DataClassificationColumns.Normalize(Text(r, 3), Text(r, 4), Text(r, 5))), cancellationToken)
                     : new();
@@ -140,11 +160,39 @@ namespace EFCore.DataClassification.Infrastructure {
                 .ToList();
         }
 
+        /// <summary>
+        /// Queries system views, also in a transaction that has changed them.
+        /// </summary>
+        /// <remarks>
+        /// To compile such a query, SQL Server may create statistics on a system table in a transaction of its own.
+        /// That one waits for the locks of the current transaction, which waits for the query: it blocks until the
+        /// command times out. Without waiting for locks, SQL Server skips the statistics and runs the query.
+        /// </remarks>
+        private static async Task<List<T>> QueryCatalogAsync<T>(
+            DatabaseFacade database, bool avoidBlocking, string sql, Func<DbDataReader, T> map,
+            CancellationToken cancellationToken) {
+            if (!avoidBlocking)
+                return await QueryAsync(database, sql, map, cancellationToken);
+
+            sql += OptimizerHint;
+
+            try {
+                return await QueryAsync(database, ReadWithoutWaitingSql, map, cancellationToken, sql);
+            } catch (SqlException exception) when (exception.Number == LockTimeoutError) {
+                // Another connection holds the lock. Wait for it as usual: the query has been compiled by now.
+                return await QueryAsync(database, ReadSql, map, cancellationToken, sql);
+            }
+        }
+
         private static async Task<List<T>> QueryAsync<T>(
-            DatabaseFacade database, string sql, Func<DbDataReader, T> map, CancellationToken cancellationToken) {
+            DatabaseFacade database, string sql, Func<DbDataReader, T> map, CancellationToken cancellationToken,
+            string? innerSql = null) {
             await using var command = database.GetDbConnection().CreateCommand();
             command.CommandText = sql;
             command.Transaction = database.CurrentTransaction?.GetDbTransaction();
+
+            if (innerSql is not null)
+                command.Parameters.Add(new SqlParameter("@sql", innerSql));
 
             if (database.GetCommandTimeout() is { } timeout)
                 command.CommandTimeout = timeout;
