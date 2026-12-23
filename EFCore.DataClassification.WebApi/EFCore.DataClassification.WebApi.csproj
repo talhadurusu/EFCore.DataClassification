@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EFCore.DataClassification\EFCore.DataClassification.csproj" />
+    <ProjectReference Include="..\EFCore.DataClassification.Reporting\EFCore.DataClassification.Reporting.csproj" />
   </ItemGroup>
 
 </Project>

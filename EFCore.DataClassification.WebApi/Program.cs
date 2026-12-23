@@ -44,7 +44,6 @@ namespace EFCore.DataClassification.WebApi {
             builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
             builder.Services.AddProblemDetails();
 
-            builder.Services.AddControllers();
             // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
@@ -67,7 +66,14 @@ namespace EFCore.DataClassification.WebApi {
             app.UseAuthorization();
 
 
-            app.MapControllers();
+            // Classified columns as JSON and CSV, a summary and the drift between model and database.
+            app.MapDataClassificationReports<AppDbContext>("/api/data-classifications", ClassificationMetadataPolicy);
+
+            // Columns that look sensitive but are not classified. Needs the model only, no database.
+            // A unit test can guard the same with context.Model.EnsureSensitiveColumnsClassified().
+            app.MapGet("/api/data-classifications/unclassified",
+                    (AppDbContext context) => context.Model.FindUnclassifiedSensitiveColumns())
+                .RequireAuthorization(ClassificationMetadataPolicy);
 
             app.Run();
         }
