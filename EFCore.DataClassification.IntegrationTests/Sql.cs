@@ -46,6 +46,20 @@ internal static class Sql {
             """,
             r => new ExtendedProperty(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
 
+    /// <summary>
+    /// What the requests of a database are waiting for, to explain a test that hangs.
+    /// </summary>
+    public static async Task<string> WaitingRequestsAsync(string connectionString)
+        => string.Join(Environment.NewLine, await QueryAsync(connectionString,
+            """
+            SELECT CONCAT(N'session ', r.session_id, N', blocked by ', r.blocking_session_id, N', ', r.wait_type,
+                          N', ', r.wait_resource, N': ', t.text)
+            FROM sys.dm_exec_requests r
+            CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+            WHERE r.session_id <> @@SPID AND r.wait_type IS NOT NULL AND r.database_id = DB_ID();
+            """,
+            r => r.GetString(0)));
+
     private static async Task<List<T>> QueryAsync<T>(string connectionString, string sql, Func<SqlDataReader, T> map) {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync();

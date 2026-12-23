@@ -136,7 +136,16 @@ public class DriftTests {
         await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
 
-        var report = await context.Database.GetDataClassificationDriftAsync();
+        using var cancellation = new CancellationTokenSource();
+        var reading = context.Database.GetDataClassificationDriftAsync(cancellation.Token);
+        if (await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(10))) != reading) {
+            var waiting = await Sql.WaitingRequestsAsync(db);
+            await cancellation.CancelAsync();
+            await Record.ExceptionAsync(() => reading);
+            Assert.Fail($"The reader is blocked:{Environment.NewLine}{waiting}");
+        }
+
+        var report = await reading;
 
         Assert.Equal(new[] { "Missing Customers.Email" }, report.Items.Select(Short));
     }
