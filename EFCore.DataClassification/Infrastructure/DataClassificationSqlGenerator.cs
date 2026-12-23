@@ -28,6 +28,12 @@ namespace EFCore.DataClassification.Infrastructure {
         }
         #endregion
 
+        public override IReadOnlyList<MigrationCommand> Generate(
+            IReadOnlyList<MigrationOperation> operations,
+            IModel? model = null,
+            MigrationsSqlGenerationOptions options = MigrationsSqlGenerationOptions.Default)
+            => base.Generate(DataClassificationOperationOrder.ClassifyAfterRenames(operations), model, options);
+
         /// <summary>
         /// Generates SQL for data classification operations.
         /// </summary>

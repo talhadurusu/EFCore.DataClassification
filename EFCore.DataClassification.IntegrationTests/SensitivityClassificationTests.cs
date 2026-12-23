@@ -66,6 +66,7 @@ public class SensitivityClassificationTests {
     public async Task RenameColumn_MovesClassification() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.High));
+        await Sql.ClearPlanCacheAsync(db);
 
         await MigrationRunner.ApplyAsync(
             db, Users(SensitivityRank.High), Users(SensitivityRank.High, column: "EmailAddress"));

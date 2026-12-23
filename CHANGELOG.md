@@ -38,6 +38,8 @@
 - Native sensitivity classification is applied on Azure SQL Database and Azure SQL Managed Instance.
 - Classifying a computed column no longer makes the migration fail. SQL Server has no native classification for
   computed columns, so they get the extended properties only.
+- Renaming a classified column no longer blocks until the command times out, which happened when SQL Server had no
+  cached plan for `sp_rename`. Existing migrations do not have to be changed.
 - Classification is kept when a computed column is rebuilt.
 - Columns shared by types in a TPH hierarchy use the classified property with the highest rank.
 - A table and column renamed in the same migration no longer remove metadata under the old table name.

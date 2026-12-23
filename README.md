@@ -205,8 +205,7 @@ await context.Database.EnsureNoDataClassificationDriftAsync();
 - The database user needs `VIEW DEFINITION` and, where native classification exists,
   `VIEW ANY SENSITIVITY CLASSIFICATION` on the database. Without them an exception is thrown, because SQL Server
   would hide metadata.
-- Commit classification changes before calling it. In the transaction that made them, SQL Server can block the
-  read on its own locks until the command times out.
+- Inside a transaction, the changes that the transaction has not committed yet are included.
 
 `context.Database.GetDataClassificationsAsync()` reads the classified columns of the database.
 
@@ -275,8 +274,14 @@ The library generates custom migration operations:
 - `DropDataClassification` - Removes classification from a column
 
 These operations are automatically ordered correctly:
-- Remove operations run **before** column drops/renames/alters
-- Create operations run **after** column renames/alters
+- Remove operations run **before** column drops/alters
+- Create operations run **after** column alters
+- In the generated SQL, both run **after** all renames of the migration, whatever their place in the migration
+  file. After a classification has changed, `sp_rename` in the same transaction can block until it times out.
+
+SQL Server has the same problem when a classified column or table is dropped and something else is renamed in
+the same transaction. The order of your own operations is not changed, so put the rename in a separate migration
+that runs first.
 
 ## Error Handling
 
