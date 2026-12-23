@@ -22,7 +22,7 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.High));
 
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -30,11 +30,11 @@ public class SensitivityClassificationTests {
     public async Task AddClassification_ToExistingColumn() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Users(null));
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
 
         await MigrationRunner.ApplyAsync(db, Users(null), Users(SensitivityRank.High));
 
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -45,7 +45,7 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(db, Users(SensitivityRank.High), Users(SensitivityRank.Critical));
 
-        Assert.Equal(new[] { EmailHigh with { Rank = "CRITICAL" } }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh with { Rank = "CRITICAL" });
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "Critical"), await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -53,12 +53,12 @@ public class SensitivityClassificationTests {
     public async Task RemoveClassification() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.High));
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(db, Users(SensitivityRank.High), Users(null));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -71,7 +71,7 @@ public class SensitivityClassificationTests {
         await MigrationRunner.ApplyAsync(
             db, Users(SensitivityRank.High), Users(SensitivityRank.High, column: "EmailAddress"));
 
-        Assert.Equal(new[] { EmailHigh with { Column = "EmailAddress" } }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh with { Column = "EmailAddress" });
         Assert.Equal(
             Properties("dbo", "Users", "EmailAddress", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
     }
@@ -84,9 +84,7 @@ public class SensitivityClassificationTests {
         await MigrationRunner.ApplyAsync(
             db, Users(SensitivityRank.High), Users(SensitivityRank.Critical, "Accounts", "EmailAddress"));
 
-        Assert.Equal(
-            new[] { new Classification("dbo", "Accounts", "EmailAddress", "PII", "Email", "CRITICAL") },
-            await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, new Classification("dbo", "Accounts", "EmailAddress", "PII", "Email", "CRITICAL"));
         Assert.Equal(
             Properties("dbo", "Accounts", "EmailAddress", "PII", "Email", "Critical"),
             await Sql.ExtendedPropertiesAsync(db));
@@ -96,12 +94,12 @@ public class SensitivityClassificationTests {
     public async Task RenameTableAndColumn_WithRemovedClassification() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.High));
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(db, Users(SensitivityRank.High), Users(null, "Accounts", "EmailAddress"));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -113,7 +111,7 @@ public class SensitivityClassificationTests {
         await MigrationRunner.ApplyAsync(db, Computed("[Name]"), Computed("[Name] + N'!'"));
 
         // SQL Server does not support native classification of computed columns.
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Equal(Properties("dbo", "Users", "Display", "PII", "Name", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await using var context = MigrationRunner.CreateContext(db, Computed("[Name] + N'!'"));
@@ -132,13 +130,12 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(db, computed, regular);
 
-        Assert.Equal(
-            new[] { new Classification("dbo", "Users", "Display", "PII", "Name", "HIGH") },
-            await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, new Classification("dbo", "Users", "Display", "PII", "Name", "HIGH"));
+        Assert.Equal(Properties("dbo", "Users", "Display", "PII", "Name", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(db, regular, computed);
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Equal(Properties("dbo", "Users", "Display", "PII", "Name", "High"), await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -153,16 +150,15 @@ public class SensitivityClassificationTests {
                 .HasDataClassification("PII", "Note", SensitivityRank.Low);
         });
 
-        Assert.Equal(
-            new[] { new Classification("dbo", "People", "Note", "PII", "Note", "LOW") },
-            await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, new Classification("dbo", "People", "Note", "PII", "Note", "LOW"));
+        Assert.Equal(Properties("dbo", "People", "Note", "PII", "Note", "Low"), await Sql.ExtendedPropertiesAsync(db));
     }
 
     [SkippableFact]
     public async Task DropClassifiedColumn() {
         var db = await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.High));
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(db, Users(SensitivityRank.High), mb => mb.Entity<Person>(b => {
@@ -170,7 +166,7 @@ public class SensitivityClassificationTests {
             b.Ignore(p => p.Value);
         }));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -181,14 +177,13 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(db, null, classified);
 
-        Assert.Equal(
-            new[] { EmailHigh with { Table = "My.Table", Column = "E.mail]" } }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh with { Table = "My.Table", Column = "E.mail]" });
         Assert.Equal(
             Properties("dbo", "My.Table", "E.mail]", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(db, classified, Users(null, "My.Table", "E.mail]"));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -199,12 +194,12 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(asUser, null, Users(SensitivityRank.High));
 
-        Assert.Equal(new[] { EmailHigh with { Schema = "app" } }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh with { Schema = "app" });
         Assert.Equal(Properties("app", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(asUser, Users(SensitivityRank.High), Users(null));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -216,12 +211,12 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(asUser, Users(null), Users(SensitivityRank.High));
 
-        Assert.Equal(new[] { EmailHigh }, await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db, EmailHigh);
         Assert.Equal(Properties("dbo", "Users", "Email", "PII", "Email", "High"), await Sql.ExtendedPropertiesAsync(db));
 
         await MigrationRunner.ApplyAsync(asUser, Users(SensitivityRank.High), Users(null));
 
-        Assert.Empty(await Sql.ClassificationsAsync(db));
+        await AssertNativeAsync(db);
         Assert.Empty(await Sql.ExtendedPropertiesAsync(db));
     }
 
@@ -243,10 +238,15 @@ public class SensitivityClassificationTests {
 
         await MigrationRunner.ApplyAsync(db, null, Users(SensitivityRank.None));
 
-        var classification = Assert.Single(await Sql.ClassificationsAsync(db));
-        Assert.Equal("PII", classification.Label);
-        Assert.Contains(classification.Rank, new[] { null, "NONE" });
-        Assert.DoesNotContain(await Sql.ExtendedPropertiesAsync(db), p => p.Name == "DataClassification:Rank");
+        if (_server.HasNativeClassification) {
+            var classification = Assert.Single(await Sql.ClassificationsAsync(db));
+            Assert.Equal("PII", classification.Label);
+            Assert.Contains(classification.Rank, new[] { null, "NONE" });
+        }
+
+        Assert.Equal(
+            new[] { "DataClassification:InformationType", "DataClassification:Label" },
+            (await Sql.ExtendedPropertiesAsync(db)).Select(p => p.Name));
     }
 
     [SkippableFact]
@@ -259,12 +259,23 @@ public class SensitivityClassificationTests {
             b.Property(p => p.Name).HasDataClassification("PII", "Name", SensitivityRank.Low);
         }));
 
+        await AssertNativeAsync(
+            db,
+            new Classification("dbo", "Users", "Name", "PII", "Name", "LOW"),
+            new Classification("dbo", "Users", "Value", "PII", "Email", "HIGH"));
         Assert.Equal(
-            new[] {
-                new Classification("dbo", "Users", "Name", "PII", "Name", "LOW"),
-                new Classification("dbo", "Users", "Value", "PII", "Email", "HIGH")
-            },
-            await Sql.ClassificationsAsync(db));
+            Properties("dbo", "Users", "Name", "PII", "Name", "Low")
+                .Concat(Properties("dbo", "Users", "Value", "PII", "Email", "High")),
+            await Sql.ExtendedPropertiesAsync(db));
+    }
+
+    /// <summary>
+    /// Compares the native classification of a database. SQL Server 2017 has none: there, a migration must
+    /// succeed without it and write the extended properties, which every test checks too.
+    /// </summary>
+    private async Task AssertNativeAsync(string db, params Classification[] expected) {
+        if (_server.HasNativeClassification)
+            Assert.Equal(expected, await Sql.ClassificationsAsync(db));
     }
 
     private static Action<ModelBuilder> Users(SensitivityRank? rank, string table = "Users", string column = "Email")

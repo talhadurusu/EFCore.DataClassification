@@ -27,6 +27,11 @@ internal static class Sql {
     public static Task ClearPlanCacheAsync(string connectionString)
         => ExecuteAsync(connectionString, "DBCC FREEPROCCACHE WITH NO_INFOMSGS;");
 
+    public static async Task<bool> HasNativeClassificationAsync(string connectionString)
+        => (await QueryAsync(connectionString,
+            "SELECT COUNT(*) FROM sys.all_views WHERE name = N'sensitivity_classifications';",
+            r => r.GetInt32(0))).Single() == 1;
+
     public static Task<List<Classification>> ClassificationsAsync(string connectionString)
         => QueryAsync(connectionString,
             """

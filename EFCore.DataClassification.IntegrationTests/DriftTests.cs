@@ -22,12 +22,19 @@ public class DriftTests {
 
         await MigrationRunner.ApplyAsync(db, null, Model);
 
+        if (_server.HasNativeClassification) {
+            Assert.Equal(
+                new[] {
+                    new Classification("dbo", "Customers", "Email", "Confidential - GDPR", "Personal Data", "MEDIUM"),
+                    new Classification("dbo", "Customers", "Home_Street", "Confidential - GDPR", "Contact Info", "MEDIUM")
+                },
+                await Sql.ClassificationsAsync(db));
+        }
+
         Assert.Equal(
-            new[] {
-                new Classification("dbo", "Customers", "Email", "Confidential - GDPR", "Personal Data", "MEDIUM"),
-                new Classification("dbo", "Customers", "Home_Street", "Confidential - GDPR", "Contact Info", "MEDIUM")
-            },
-            await Sql.ClassificationsAsync(db));
+            new[] { "Email Personal Data", "Home_Street Contact Info" },
+            (await Sql.ExtendedPropertiesAsync(db))
+                .Where(p => p.Name == "DataClassification:InformationType").Select(p => $"{p.Column} {p.Value}"));
     }
 
     [SkippableFact]
@@ -41,10 +48,10 @@ public class DriftTests {
         Assert.Equal(
             new[] {
                 new DatabaseColumnClassification("dbo", "Customers", "Email",
-                    new("Confidential - GDPR", "Personal Data", "MEDIUM"),
+                    _server.HasNativeClassification ? new("Confidential - GDPR", "Personal Data", "MEDIUM") : null,
                     new("Confidential - GDPR", "Personal Data", "Medium")),
                 new DatabaseColumnClassification("dbo", "Customers", "Home_Street",
-                    new("Confidential - GDPR", "Contact Info", "MEDIUM"),
+                    _server.HasNativeClassification ? new("Confidential - GDPR", "Contact Info", "MEDIUM") : null,
                     new("Confidential - GDPR", "Contact Info", "Medium"))
             },
             classifications);
@@ -58,14 +65,14 @@ public class DriftTests {
 
         var report = await context.Database.GetDataClassificationDriftAsync(includeTablesOutsideModel: true);
 
-        Assert.True(report.NativeClassificationSupported);
+        Assert.Equal(_server.HasNativeClassification, report.NativeClassificationSupported);
         Assert.Empty(report.Items);
         await context.Database.EnsureNoDataClassificationDriftAsync();
     }
 
     [SkippableFact]
     public async Task Drift_AfterANativeClassificationIsDropped() {
-        var db = await MigratedAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
+        var db = await MigratedAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;", native: true);
         await using var context = MigrationRunner.CreateContext(db, Model);
 
         var item = Assert.Single((await context.Database.GetDataClassificationDriftAsync()).Items);
@@ -105,7 +112,7 @@ public class DriftTests {
             ADD SENSITIVITY CLASSIFICATION TO dbo.Customers.Id WITH (LABEL = 'Manual');
             CREATE TABLE dbo.Legacy (Secret nvarchar(10) NULL);
             ADD SENSITIVITY CLASSIFICATION TO dbo.Legacy.Secret WITH (LABEL = 'Manual');
-            """);
+            """, native: true);
         await using var context = MigrationRunner.CreateContext(db, Model);
 
         var modelOnly = await context.Database.GetDataClassificationDriftAsync();
@@ -119,7 +126,6 @@ public class DriftTests {
     public async Task Drift_AfterAColumnIsDropped() {
         var db = await MigratedAsync(
             """
-            DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;
             ALTER TABLE dbo.Customers DROP COLUMN Email;
             """);
         await using var context = MigrationRunner.CreateContext(db, Model);
@@ -131,7 +137,7 @@ public class DriftTests {
 
     [SkippableFact]
     public async Task Drift_ReadsInsideTheCurrentTransaction() {
-        var db = await MigratedAsync("SELECT 1;");
+        var db = await MigratedAsync("SELECT 1;", native: true);
         await using var context = MigrationRunner.CreateContext(db, Model);
         await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
@@ -143,8 +149,30 @@ public class DriftTests {
     }
 
     [SkippableFact]
-    public async Task Drift_LeavesTheTransactionAndTheSessionAsTheyWere() {
+    public async Task Drift_ReadsAnExtendedPropertyChangedInTheCurrentTransaction() {
         var db = await MigratedAsync("SELECT 1;");
+        await using var context = MigrationRunner.CreateContext(db, Model);
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            EXEC sys.sp_dropextendedproperty @name = N'DataClassification:Rank',
+                @level0type = N'SCHEMA', @level0name = N'dbo',
+                @level1type = N'TABLE', @level1name = N'Customers',
+                @level2type = N'COLUMN', @level2name = N'Email';
+            """);
+        await Sql.ClearPlanCacheAsync(db);
+
+        var item = Assert.Single((await context.Database.GetDataClassificationDriftAsync()).Items);
+
+        Assert.Equal(
+            (DataClassificationDriftKind.Changed, DataClassificationSource.ExtendedProperties, "Email"),
+            (item.Kind, item.Source!.Value, item.Column));
+        Assert.Equal(new[] { "Rank" }, item.ChangedFields);
+    }
+
+    [SkippableFact]
+    public async Task Drift_LeavesTheTransactionAndTheSessionAsTheyWere() {
+        var db = await MigratedAsync("SELECT 1;", native: true);
         await using var context = MigrationRunner.CreateContext(db, Model);
         await context.Database.OpenConnectionAsync();
         await context.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 12345; SET XACT_ABORT ON;");
@@ -164,7 +192,7 @@ public class DriftTests {
 
     [SkippableFact]
     public async Task Drift_InATransaction_WaitsForTheChangeOfAnotherConnection() {
-        var db = await MigratedAsync("SELECT 1;");
+        var db = await MigratedAsync("SELECT 1;", native: true);
         await using var context = MigrationRunner.CreateContext(db, Model);
         await context.Database.OpenConnectionAsync();
         await context.Database.ExecuteSqlRawAsync("SET XACT_ABORT ON;");
@@ -219,18 +247,25 @@ public class DriftTests {
         var drift = await Assert.ThrowsAsync<DataClassificationException>(
             () => context.Database.GetDataClassificationDriftAsync());
 
-        Assert.Contains("VIEW ANY SENSITIVITY CLASSIFICATION", read.Message);
-        Assert.Contains("VIEW ANY SENSITIVITY CLASSIFICATION", drift.Message);
+        // The second permission does not exist without native classification.
+        var missing = _server.HasNativeClassification
+            ? "permission VIEW DEFINITION and VIEW ANY SENSITIVITY CLASSIFICATION."
+            : "permission VIEW DEFINITION.";
+        Assert.EndsWith(missing, read.Message);
+        Assert.EndsWith(missing, drift.Message);
 
         var user = new SqlConnectionStringBuilder(asUser).UserID;
         await Sql.ExecuteAsync(db, $"GRANT VIEW DEFINITION TO [{user}];");
-        await Sql.ExecuteAsync(db, $"GRANT VIEW ANY SENSITIVITY CLASSIFICATION TO [{user}];");
+        if (_server.HasNativeClassification)
+            await Sql.ExecuteAsync(db, $"GRANT VIEW ANY SENSITIVITY CLASSIFICATION TO [{user}];");
 
         Assert.Empty((await context.Database.GetDataClassificationDriftAsync()).Items);
     }
 
-    private async Task<string> MigratedAsync(string sql) {
-        var db = await _server.CreateDatabaseAsync();
+    private async Task<string> MigratedAsync(string sql, bool native = false) {
+        var db = native
+            ? await _server.CreateDatabaseWithNativeClassificationAsync()
+            : await _server.CreateDatabaseAsync();
         await MigrationRunner.ApplyAsync(db, null, Model);
         await Sql.ExecuteAsync(db, sql);
         return db;

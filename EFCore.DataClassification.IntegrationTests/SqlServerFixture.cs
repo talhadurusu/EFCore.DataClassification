@@ -9,7 +9,7 @@ namespace EFCore.DataClassification.IntegrationTests;
 /// </summary>
 /// <remarks>
 /// Without Docker the tests are skipped, unless REQUIRE_SQLSERVER_TESTS is "true" (as in CI),
-/// in which case they fail. SQLSERVER_TAG selects the version, such as "2019-latest".
+/// in which case they fail. SQLSERVER_TAG selects the version, such as "2017-latest".
 /// </remarks>
 public sealed class SqlServerFixture : IAsyncLifetime {
     private static readonly string Image =
@@ -18,6 +18,11 @@ public sealed class SqlServerFixture : IAsyncLifetime {
     private MsSqlContainer? _container;
     private string? _skipReason;
 
+    /// <summary>
+    /// Whether the server has native classification: SQL Server 2019 and later. Determined without the library.
+    /// </summary>
+    public bool HasNativeClassification { get; private set; }
+
     public async Task InitializeAsync() {
         var required = string.Equals(
             Environment.GetEnvironmentVariable("REQUIRE_SQLSERVER_TESTS"), "true", StringComparison.OrdinalIgnoreCase);
@@ -25,6 +30,7 @@ public sealed class SqlServerFixture : IAsyncLifetime {
         try {
             _container = new MsSqlBuilder(Image).Build();
             await _container.StartAsync();
+            HasNativeClassification = await Sql.HasNativeClassificationAsync(_container.GetConnectionString());
         } catch (DockerUnavailableException exception) when (!required) {
             _skipReason = $"SQL Server tests need Docker, which is not available: {exception.Message}";
         }
@@ -33,6 +39,14 @@ public sealed class SqlServerFixture : IAsyncLifetime {
     public async Task DisposeAsync() {
         if (_container is not null)
             await _container.DisposeAsync();
+    }
+
+    /// <summary>
+    /// For tests that change native classification themselves, not through a migration.
+    /// </summary>
+    public Task<string> CreateDatabaseWithNativeClassificationAsync() {
+        Skip.If(_skipReason is null && !HasNativeClassification, "This version of SQL Server has no native classification.");
+        return CreateDatabaseAsync();
     }
 
     /// <summary>
