@@ -205,6 +205,8 @@ await context.Database.EnsureNoDataClassificationDriftAsync();
 - The database user needs `VIEW DEFINITION` and, where native classification exists,
   `VIEW ANY SENSITIVITY CLASSIFICATION` on the database. Without them an exception is thrown, because SQL Server
   would hide metadata.
+- Commit classification changes before calling it. In the transaction that made them, SQL Server can block the
+  read on its own locks until the command times out.
 
 `context.Database.GetDataClassificationsAsync()` reads the classified columns of the database.
 

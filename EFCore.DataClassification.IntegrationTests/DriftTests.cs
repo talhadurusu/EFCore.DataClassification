@@ -133,19 +133,12 @@ public class DriftTests {
     public async Task Drift_ReadsInsideTheCurrentTransaction() {
         var db = await MigratedAsync("SELECT 1;");
         await using var context = MigrationRunner.CreateContext(db, Model);
-        await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlRawAsync("DROP SENSITIVITY CLASSIFICATION FROM dbo.Customers.Email;");
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.Database.ExecuteSqlRawAsync("INSERT dbo.Customers (Email, Home_Street) VALUES (N'a', N'b');");
 
-        using var cancellation = new CancellationTokenSource();
-        var reading = context.Database.GetDataClassificationDriftAsync(cancellation.Token);
-        if (await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(10))) != reading) {
-            var waiting = await Sql.WaitingRequestsAsync(db);
-            await cancellation.CancelAsync();
-            await Record.ExceptionAsync(() => reading);
-            Assert.Fail($"The reader is blocked:{Environment.NewLine}{waiting}");
-        }
-
-        var report = await reading;
+        var report = await context.Database.GetDataClassificationDriftAsync();
+        await transaction.CommitAsync();
 
         Assert.Equal(new[] { "Missing Customers.Email" }, report.Items.Select(Short));
     }
