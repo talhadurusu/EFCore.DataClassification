@@ -9,10 +9,11 @@ namespace EFCore.DataClassification.IntegrationTests;
 /// </summary>
 /// <remarks>
 /// Without Docker the tests are skipped, unless REQUIRE_SQLSERVER_TESTS is "true" (as in CI),
-/// in which case they fail.
+/// in which case they fail. SQLSERVER_TAG selects the version, such as "2019-latest".
 /// </remarks>
 public sealed class SqlServerFixture : IAsyncLifetime {
-    private const string Image = "mcr.microsoft.com/mssql/server:2022-CU14-ubuntu-22.04";
+    private static readonly string Image =
+        "mcr.microsoft.com/mssql/server:" + (Environment.GetEnvironmentVariable("SQLSERVER_TAG") ?? "2022-latest");
 
     private MsSqlContainer? _container;
     private string? _skipReason;
